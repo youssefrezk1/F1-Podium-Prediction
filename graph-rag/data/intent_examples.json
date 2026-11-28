@@ -1,0 +1,117 @@
+{
+  "note": "Example phrasings for the embedding classifier. Placeholders replace names. Initial set: do not tune against the evaluation set. Evaluation questions must be worded differently.",
+  "examples": {
+    "driver_stats": [
+      "How many points did <driver> score in <year>?",
+      "How many races did <driver> win in <year>?",
+      "How many podiums does <driver> have in total?",
+      "What is <driver>'s average finishing position at <circuit>?",
+      "How many wins did <driver> have with <team>?",
+      "How often did <driver> retire in <year>?",
+      "Show <driver>'s results across <year>"
+    ],
+    "constructor_stats": [
+      "How many points did <team> score in <year>?",
+      "How reliable was <team> over those seasons?",
+      "How many wins does <team> have?",
+      "How many podiums did <team> get in <year>?",
+      "How has <team> performed at <circuit>?",
+      "Why did <team> cars retire in <year>?"
+    ],
+    "head_to_head": [
+      "Who finished ahead more often, <driver> or <driver> at <team>?",
+      "Compare <driver> and <driver> in <year>",
+      "<driver> versus <driver> as teammates",
+      "Who has the better record, <driver> or <driver>?",
+      "Compare <team> and <team> points in <year>",
+      "Which of <driver> and <driver> beat the other more?"
+    ],
+    "race_result": [
+      "Who won the <year> <gp>?",
+      "Who was on the podium at the <year> <gp>?",
+      "Where did <driver> finish at the <year> <gp>?",
+      "Show the top 10 of the <year> <gp>",
+      "Who retired from the <year> <gp>?",
+      "Who set the fastest lap at <circuit> in <year>?",
+      "When was the <year> <gp> held?"
+    ],
+    "circuit_info": [
+      "Where is <circuit>?",
+      "Which country is the <circuit> track in?",
+      "How many Grands Prix have been held at <circuit>?",
+      "What is the altitude of <circuit>?",
+      "Which circuits are in <country>?",
+      "Who won at <circuit> in each year?"
+    ],
+    "qualifying_grid": [
+      "Who took pole for the <year> <gp>?",
+      "Which driver gained the most places from the grid at <circuit> in <year>?",
+      "What were <driver>'s qualifying times at the <year> <gp>?",
+      "How many times did <driver> reach Q3 in <year>?",
+      "How many pole positions does <driver> have?",
+      "Who made up the most positions from the start of the <year> <gp>?"
+    ],
+    "pit_stops": [
+      "What was the fastest pit stop at the <year> <gp>?",
+      "When did <driver> pit at the <year> <gp>?",
+      "How many stops did each driver make at the <year> <gp>?",
+      "What was the average number of pit stops at the <year> <gp>?",
+      "How long were <team>'s pit stops in that race?",
+      "What was the slowest stop in the <year> <gp>?"
+    ],
+    "season_overview": [
+      "Who scored the most points in <year>?",
+      "Show the <year> race calendar",
+      "Which drivers changed teams between <year> and <year>?",
+      "How many races were there in the <year> season?",
+      "Which teams competed in <year>?",
+      "Who was the points leader in <year>?"
+    ],
+    "driver_info": [
+      "What is <driver>'s nationality?",
+      "When was <driver> born?",
+      "Which teams did <driver> drive for?",
+      "What is <driver>'s driver code?",
+      "Which drivers are <nationality>?",
+      "Tell me about <driver>"
+    ],
+    "constructor_info": [
+      "What nationality is <team>?",
+      "Who drove for <team> in <year>?",
+      "Which constructors are <nationality>?",
+      "When did <team> first enter a race?",
+      "Tell me about the <team> team",
+      "Which drivers raced for both <team> and <team>?"
+    ],
+    "records_rankings": [
+      "Who has the most wins in Formula 1 history?",
+      "Which driver has the most podiums?",
+      "Who has won the most races at <circuit>?",
+      "Which team has the most victories?",
+      "Top 10 drivers by pole positions",
+      "Which <nationality> driver has scored the most points?"
+    ],
+    "dataset_stats": [
+      "Which seasons does the database cover?",
+      "How many drivers are recorded in the knowledge graph?",
+      "From which year is pit stop data available?",
+      "Which retirement statuses are in the data?",
+      "How many races are stored in the dataset?"
+    ],
+    "podium_prediction": [
+      "Predict <driver> at the <year> <gp>",
+      "What are <driver>'s chances of a podium at <circuit> in <year>?",
+      "Will <driver> finish on the podium at the <year> <gp>?",
+      "Forecast whether <driver> makes the top three starting from pole",
+      "Is <driver> likely to reach the podium at <circuit>?"
+    ],
+    "out_of_scope": [
+      "What is the weather like today?",
+      "Which tyres did <driver> use?",
+      "How much does <driver> get paid?",
+      "Who is the team principal of <team>?",
+      "Who is the greatest driver ever?",
+      "What is the capital of a country?"
+    ]
+  }
+}
