@@ -1,7 +1,9 @@
 """Chat calls to OpenAI-compatible endpoints. A model id is "<provider>:<model name>"."""
 import json
 import os
+import re
 import time
+import urllib.error
 import urllib.request
 
 from acl_ms3 import config  # noqa: F401  (loads .env)
@@ -40,7 +42,11 @@ def chat(model_id: str, messages: list[dict]) -> dict:
         with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response:
             payload = json.load(response)
         latency = time.perf_counter() - started
-        text = payload["choices"][0]["message"]["content"].strip()
+        # some reasoning models put their thinking inside the answer; keep only the answer
+        text = re.sub(r"<think>.*?</think>", "", payload["choices"][0]["message"]["content"],
+                      flags=re.DOTALL).strip()
+        if "<think>" in text:
+            raise ApiError("unfinished answer")
         if not text:
             raise ApiError("empty answer")
         usage = payload.get("usage") or {}
@@ -49,5 +55,7 @@ def chat(model_id: str, messages: list[dict]) -> dict:
                 "output_tokens": usage.get("completion_tokens")}
     except ApiError:
         raise
+    except urllib.error.HTTPError as error:   # the status code helps check_models.py
+        raise ApiError(f"HTTP {error.code}") from None
     except Exception as error:  # network, HTTP status, bad JSON, unknown provider
         raise ApiError(type(error).__name__) from None
