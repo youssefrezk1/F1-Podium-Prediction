@@ -8,5 +8,6 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 evaluation/results/
+eval/results/turns.jsonl
 logs/
 *.inspect.ndjson

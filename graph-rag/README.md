@@ -27,6 +27,20 @@ There is no application to launch and no dependency installation is needed yet.
     └── early-drafts/
 ```
 
+## Running the Phase 2 code
+
+Needs Python 3.12+ (installed through `uv`) and a git-ignored `.env` (see `.env.example`).
+
+```powershell
+uv sync --python 3.13
+uv run python -m acl_ms3.understanding.gazetteer   # build data/gazetteer.json from the graph
+uv run pytest
+uv run python scripts/demo.py
+```
+
+See `docs/intent_merge_plan.md` (design) and `docs/pipeline_contract.md` (interface).
+The sections below describe the earlier planning stage.
+
 ## Review-first workflow
 
 1. Confirm what each intent family means.
