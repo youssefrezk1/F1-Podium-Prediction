@@ -51,7 +51,7 @@ result = pipeline.handle("Who won the 2019 German Grand Prix?", session,
 | `clarify` | Show `clarification` in the chat thread | No |
 | `out_of_scope` | Show `reply` | **No** |
 | `prediction` | Switch to the prediction view and pre-fill from `prediction` | No |
-| `unsupported` | Show `reply`: the question type is recognised but not built yet | No |
+| `unsupported` | Show `reply`: recognised, but no query can answer it with those filters | No |
 | `error` | Show `reply`: the knowledge graph could not be queried | No |
 
 ### `clarification`
@@ -65,7 +65,9 @@ result = pipeline.handle("Who won the 2019 German Grand Prix?", session,
 
 Show `options` as buttons. **When one is clicked, call `handle(option["reply"], session)`.**
 The user may also type the answer. `options` is empty when the reply must be typed (for
-example a missing year). A new unrelated question cancels the pending clarification.
+example a missing year). A new unrelated question cancels the pending clarification. After a question that could not be
+understood or answered, a short follow-up ("And in 2020?") also returns `clarify`, asking for
+the full question, so it never attaches to an older one.
 
 ### `answers`
 
@@ -90,6 +92,11 @@ If a call fails or the key is missing: `error` is exactly `"API connection error
 `graph` is `None` for aggregates (totals, averages, counts): show the rows only. `id`
 values are only meaningful inside one result. The subgraph is limited to the rows shown.
 
+### List results
+
+Rows are capped by a `LIMIT`. List queries include a `Total_...` column counted by the
+database before the cap, so show it when fewer rows than the total are displayed.
+
 ## Podium prediction (Section 4)
 
 We return only what the message named:
@@ -97,10 +104,26 @@ We return only what the message named:
 are the same as the CSV IDs. No features are computed on our side, and missing values never
 trigger a clarification. A driver surname that is still ambiguous gives `driver_id: null`.
 
-Planned (not built yet): templates with a `$before_date` parameter for "pre-race graph
-facts": driver record at a circuit, constructor reliability, driver recent results. Each
-will use only races with `Race.date < $before_date`. Their ids and columns will be listed
-here when they land.
+### Pre-race graph facts for the explanation (brief 4c)
+
+Three templates, all using only races with `Race.date < date($before_date)`. Pass the
+scored race's own date as `before_date` (`"YYYY-MM-DD"`). They are not chat intents.
+
+```python
+from acl_ms3.retrieval.templates import TEMPLATES
+t = TEMPLATES["T_pre_driver_circuit_record"]
+params = t.params({"driver_id": 846, "circuit_id": 6, "before_date": "2024-05-26"})
+rows = pipeline.graph.run(t.cypher, params)      # [] means no earlier data: say so
+note = t.scope
+```
+
+| Template id | Required | Optional | Columns |
+|---|---|---|---|
+| `T_pre_driver_circuit_record` | `driver_id`, `circuit_id`, `before_date` | | Driver, Circuit, Starts, Wins, Podiums, Average_Finishing_Order, First_Season, Last_Season |
+| `T_pre_constructor_reliability` | `constructor_id`, `before_date` | `since_date` | Constructor, Car_Entries, Classified, Classified_Finish_Rate, First_Race_Date, Last_Race_Date |
+| `T_pre_driver_recent_results` | `driver_id`, `before_date` | `limit` (5) | Driver, Date, Race, Constructor, Grid, Finishing_Order, Points, Status |
+
+Without `since_date`, reliability covers the team's whole earlier history.
 
 ## Files for the report (Section 6)
 

@@ -19,6 +19,11 @@ Status: **approved with changes; Phase 2 started**. Nothing of the teammate's wa
 8. **Ownership:** Youssef and the workbook author own Sections 1-3. Another teammate owns
    Sections 4, 5 and 6. Handoffs: see `pipeline_contract.md`.
 
+**Build state:** all 52 core templates and the 3 pre-race templates are built and run on
+Aura. "Later" items in section 5 are not built. `records_rankings` and the other intents
+use the template ids in `retrieval/templates.py` (the season points template is split into
+`T_season_driver_points` and `T_season_constructor_points`).
+
 Sources: the MS3, MS2 and MS1 briefs and the F1 primer; this repo (commit `b1091db`,
 author Youssef_Rezk); `ms3_intents_proposal_v2.xlsx` (all 8 sheets); `queries.txt` and the
 CSVs in the separate `ACL-MS2` folder. Nothing was run against Aura.
