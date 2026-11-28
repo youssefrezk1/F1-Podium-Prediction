@@ -129,3 +129,57 @@ def test_failed_model_call_shows_only_the_fixed_error_and_the_rows(ask):
                                      "Give me a cake recipe"])
 def test_out_of_scope_examples(ask, message):
     assert ask(message).status == "out_of_scope"
+
+
+def test_short_follow_up_after_a_failed_question_asks_instead_of_guessing(gaz):
+    from acl_ms3.understanding import rules
+    from acl_ms3.understanding.intents import Decision
+
+    def classifier(extraction, cached):     # fails on one message, like an unsure model
+        if "podiums did <driver>" in extraction.masked:
+            return Decision(None, "unsure", "embedding", "margin too small")
+        return rules.classify(extraction, cached)
+
+    pipeline = Pipeline(graph=FakeGraph(), gazetteer=gaz, chat=failing_chat,
+                        write_log=lambda r: None, classifier=classifier)
+    session = Session()
+    send = lambda m: pipeline.handle(m, session, models=["groq:test"])
+    send("Who won the 2019 German Grand Prix?")
+    assert send("How many podiums did Leclerc get in 2022?").status == "clarify"
+    follow_up = send("And in 2020?")
+    assert follow_up.status == "clarify" and follow_up.cypher is None
+    assert "full question" in follow_up.reply
+    assert send("Who won the 2021 Italian Grand Prix?").status == "answer"
+    assert send("And in 2022?").status == "answer"
+
+
+@pytest.mark.parametrize("first,second,template,param,value", [
+    ("When did Lewis Hamilton pit at the 2021 Abu Dhabi Grand Prix?", "What about Verstappen?",
+     "T_driver_pitstops_race", None, None),
+    ("What was the longest pit stop at the 2021 Monaco Grand Prix?", "And in 2019?",
+     "T_race_pitstop_extremes", "slowest", True),
+    ("Which teams competed in 2010?", "And in 2012?", "T_season_participants", "kind", "team"),
+    ("Which team scored the most points in 2019?", "And in 2021?",
+     "T_season_constructor_points", "year", 2021),
+    ("How many poles did Leclerc get in 2022?", "What about Norris?", "T_driver_poles", None, None),
+])
+def test_follow_up_keeps_the_same_kind_of_question(ask, first, second, template, param, value):
+    assert ask(first).template_id == template
+    result = ask(second)
+    assert result.template_id == template, result.reply
+    if param:
+        assert result.params[param] == value
+
+
+def test_follow_up_can_switch_query_when_it_names_something_new(ask):
+    ask("Who won the 2019 German Grand Prix?")
+    result = ask("What about Hamilton?")   # same race, now one driver's result
+    assert result.template_id == "T_race_driver_result", result.reply
+    assert labels(result)["driver_id"] == "Lewis Hamilton"
+
+
+def test_who_won_a_season_offers_both_season_choices(ask):
+    options = ask("Who won in 2019?").clarification["options"]
+    assert [ask_reply["label"] for ask_reply in options] == [
+        "Winner of every race in 2019", "Points leader of 2019"]
+    assert ask(options[0]["reply"]).template_id == "T_season_winners"

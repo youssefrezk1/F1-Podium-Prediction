@@ -46,6 +46,7 @@
     "jeddah": ["jeddah"],
     "las vegas": ["vegas"]
   },
+  "nationalities_with_no_drivers": ["Egyptian", "Saudi", "Greek", "Turkish", "Norwegian"],
   "bare_words_meaning_the_team": ["ferrari", "mclaren", "williams", "brabham", "mercedes", "renault", "honda"],
   "surnames_that_are_common_words": ["may", "will", "law", "day", "best", "hill", "page", "key", "england", "pole", "gap", "young", "white", "brown", "green", "sharp", "driver", "race", "winter", "ward", "park", "hunt", "rose", "west", "east", "north", "south"]
 }

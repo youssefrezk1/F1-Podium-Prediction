@@ -108,7 +108,8 @@ class Gazetteer:
             add(r["name"], "gp", r["name"])
             add(r["name"].replace("Grand Prix", "GP"), "gp", r["name"])
         for nationality in {d["nationality"] for d in self.drivers.values()} | {
-                c["nationality"] for c in self.constructors.values()}:
+                c["nationality"] for c in self.constructors.values()} | set(
+                    self.aliases.get("nationalities_with_no_drivers", [])):
             add(nationality, "nationality", nationality)
 
         for section, kind, table in (("drivers", "driver", self.drivers),

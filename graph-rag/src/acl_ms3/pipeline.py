@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from acl_ms3 import turnlog
 from acl_ms3.llm import fallback, prompts, providers
 from acl_ms3.retrieval import router, subgraph
+from acl_ms3.retrieval.templates import TEMPLATES
 from acl_ms3.understanding import entities, rules
 from acl_ms3.understanding.entities import find_races, narrow
 from acl_ms3.understanding.gazetteer import Gazetteer, normalise
@@ -19,33 +20,37 @@ from acl_ms3.understanding.session import Session, merge
 OUT_OF_SCOPE_REPLY = "I don't have the knowledge to answer that question."
 NO_DATA_REPLY = "The knowledge graph has no data for that question."
 REPHRASE_REPLY = "I'm not sure what you're asking. Could you rephrase your question?"
+STALE_REPLY = ("I couldn't answer your last question, so I don't know what to apply this to. "
+               "Please ask the full question.")
 API_ERROR = "API connection error"
 
 RACE_INTENTS = ("race_result", "qualifying_grid", "pit_stops", "podium_prediction")
 TEAM_INTENTS = ("constructor_stats", "constructor_info")
-# Slots an intent cannot run without. "race" means a venue (GP name or circuit) plus a year.
-NEEDS = {
-    "driver_stats": ("driver_id",), "constructor_stats": ("constructor_id",),
-    "head_to_head": ("driver_id", "driver2_id"), "race_result": ("race",),
-    "circuit_info": ("circuit_id",), "qualifying_grid": ("race",), "pit_stops": ("race",),
-    "season_overview": ("year",), "driver_info": ("driver_id",),
-    "constructor_info": ("constructor_id",), "records_rankings": ("metric",),
-}
 ASK = {
     "driver_id": "Which driver do you mean?",
     "driver2_id": "Who should I compare them with?",
     "constructor_id": "Which team do you mean?",
+    "constructor2_id": "Which second team?",
     "circuit_id": "Which circuit do you mean?",
+    "country": "Which country?",
+    "nationality": "Which nationality?",
     "year": "Which season?",
-    "venue": "Which Grand Prix or circuit?",
+    "year_from": "Which two seasons should I compare?",
+    "year_to": "Which two seasons should I compare?",
+    "gp_name": "Which Grand Prix or circuit?",
     "metric": "Ranked by what: wins, podiums, poles, points, starts or fastest laps?",
 }
+# Never filled from the cache for a new question: the user has to name them.
+NOT_FROM_CACHE = ("driver2_id", "constructor2_id", "metric", "country", "nationality",
+                  "year_from", "year_to", "before_date")
 # slot named in a message -> template parameters that can honour it
 HONOURED_BY = {
     "driver_id": ("driver_id",), "driver2_id": ("driver2_id",),
-    "constructor_id": ("constructor_id",), "circuit_id": ("circuit_id", "race_id"),
-    "gp_name": ("race_id",), "year": ("year", "year_from", "race_id"),
-    "year_from": ("year_from",), "year_to": ("year_to",), "nationality": ("nationality",),
+    "constructor_id": ("constructor_id",), "constructor2_id": ("constructor2_id",),
+    "circuit_id": ("circuit_id", "race_id"), "gp_name": ("race_id",),
+    "year": ("year", "year_from", "race_id", "birth_year"),
+    "year_from": ("year_from",), "year_to": ("year_to",),
+    "nationality": ("nationality",), "country": ("country",), "round": ("round",),
 }
 
 
@@ -152,9 +157,13 @@ class Pipeline:
             result.status, result.reply = "out_of_scope", OUT_OF_SCOPE_REPLY
             return
         if decision.intent is None:
+            session.stale = True
             result.status, result.reply = "clarify", REPHRASE_REPLY
             result.clarification = {"question": REPHRASE_REPLY, "slot": None, "options": []}
             return
+
+        if session.stale and decision.status == "follow_up" and not forced:
+            raise Clarify(STALE_REPLY)
 
         intent = decision.intent
         # A clicked choice re-runs the original message, so it stays a follow-up if it was one.
@@ -183,6 +192,8 @@ class Pipeline:
         for kind, slot in (("gp", "gp_name"), ("nationality", "nationality"), ("country", "country")):
             if ex.of(kind):
                 named[slot] = ex.of(kind)[0].candidates[0]
+        if ex.round is not None:
+            named["round"] = ex.round
         metric = router.metric_in(ex.masked)
         if intent == "records_rankings" and metric:
             named["metric"] = metric
@@ -244,6 +255,7 @@ class Pipeline:
             if slot not in slots and slot in session.last:
                 slots[slot], sources[slot] = session.last[slot], "cache"
 
+        # Pronouns are the one thing resolved before routing: they decide which template fits.
         if ex.pronoun == "person" and "driver_id" not in slots:
             from_cache("driver_id")
             if "driver_id" not in slots:
@@ -256,23 +268,28 @@ class Pipeline:
             if not {"driver_id", "constructor_id"} & slots.keys():
                 self._missing("Who do you mean? Please name the driver or team.", "driver_id", slots)
 
-        # A search by nationality or country must not pull an old driver or circuit from the cache.
-        searching = (intent in ("driver_info", "constructor_info") and "nationality" in named) \
-            or (intent == "circuit_info" and "country" in named)
-        if not searching:
-            for need in NEEDS.get(intent, ()):
-                if need == "race":
-                    if not {"gp_name", "circuit_id"} & slots.keys():
-                        from_cache("gp_name")
-                        if "gp_name" not in slots:
-                            from_cache("circuit_id")
-                    from_cache("year")
-                elif need == "year" and "year_from" in slots:
-                    continue
-                elif need not in ("metric", "driver2_id") and not (
-                        intent == "head_to_head" and found["constructor"]):
-                    from_cache(need)
         return slots, sources
+
+    @staticmethod
+    def _fill_required(intent, template, session, slots, sources):
+        """Fill only what the chosen template needs and the message did not give."""
+        def from_cache(slot):
+            if slot not in slots and slot in session.last:
+                slots[slot], sources[slot] = session.last[slot], "cache"
+
+        for need in template.required:
+            if need == "race_id":
+                if not {"gp_name", "circuit_id"} & slots.keys():
+                    from_cache("gp_name")
+                    if "gp_name" not in slots:
+                        from_cache("circuit_id")
+                from_cache("year")
+            elif need == "driver_id" and intent == "head_to_head":
+                continue          # a comparison names its drivers (or uses a pronoun)
+            elif need == "year" and "year_from" in slots:
+                continue
+            elif need not in NOT_FROM_CACHE:
+                from_cache(need)
 
     def _pick(self, slot, kind, mention, session, resolved, *, ask, years=None, race_ids=None):
         candidates = narrow(kind, mention.candidates, self.gaz, race_ids=race_ids, years=years)
@@ -316,36 +333,48 @@ class Pipeline:
                 and re.search(r"\bwho won\b", ex.masked):
             year = slots.get("year", "")
             self._missing_choice(
-                f"Do you mean one Grand Prix in {year} (tell me which), or who scored the most "
-                f"points that season?",
-                [{"label": f"Points leader of {year}", "value": None,
+                f"Do you mean one Grand Prix in {year} (tell me which), every race that season, "
+                f"or who scored the most points?",
+                [{"label": f"Winner of every race in {year}", "value": None,
+                  "reply": f"List the winners in the {year} season calendar"},
+                 {"label": f"Points leader of {year}", "value": None,
                   "reply": f"Who scored the most points in {year}?"}] if year else [], slots)
 
-        searching = (intent in ("driver_info", "constructor_info") and "nationality" in slots
-                     and f"{intent.split('_')[0]}_id" not in slots) \
-            or (intent == "circuit_info" and "country" in slots and "circuit_id" not in slots)
-        template, why = router.route(intent, ex.masked, elliptical, slots)
-        if template is None or searching:
-            result.status = "unsupported"
-            result.reply = why or "Searching by nationality or country is not built yet."
+        template, why, specific = router.route(intent, ex.masked, slots)
+        cue = ex.masked
+        if elliptical and session.intent == intent and session.template_id:
+            previous = TEMPLATES[session.template_id]
+            takes = set(previous.required) | set(previous.optional)
+            fits = all(takes & set(HONOURED_BY[s]) for s, source in sources.items()
+                       if source != "cache" and s in HONOURED_BY)
+            if not specific and fits:
+                template, why = previous, ""
+            cue = f"{session.cue} {ex.masked}"     # keep "slowest", "teams", "podium"...
+        if template is None:
+            session.stale = True
+            result.status, result.reply = "unsupported", why
             return
 
-        for need in NEEDS.get(intent, ()):
-            if need == "race":
+        self._fill_required(intent, template, session, slots, sources)
+        for need in template.required:
+            if need == "race_id":
                 if not {"gp_name", "circuit_id"} & slots.keys():
-                    self._missing(ASK["venue"], "gp_name", slots)
+                    self._missing(ASK["gp_name"], "gp_name", slots)
                 if "year" not in slots:
                     self._missing(ASK["year"], "year", slots)
             elif need not in slots:
                 self._missing(ASK[need], need, slots)
-        if slots.get("driver_id") is not None and slots.get("driver_id") == slots.get("driver2_id"):
-            self._missing(ASK["driver2_id"], "driver2_id",
-                          {k: v for k, v in slots.items() if k != "driver2_id"})
+        if template.id == "T_driver_search" and not {"nationality", "year"} & slots.keys():
+            self._missing(ASK["nationality"], "nationality", slots)
+        for first, second in (("driver_id", "driver2_id"), ("constructor_id", "constructor2_id")):
+            if second in template.required and slots.get(first) == slots.get(second):
+                self._missing(ASK[second], second, {k: v for k, v in slots.items() if k != second})
 
         accepted = set(template.required) | set(template.optional)
         ignored = [s for s, source in sources.items()
                    if source != "cache" and s in HONOURED_BY and not accepted & set(HONOURED_BY[s])]
         if ignored:
+            session.stale = True
             names = ", ".join(sorted({s.replace("_id", "").replace("_", " ") for s in ignored}))
             result.status = "unsupported"
             result.reply = f"I can't filter this kind of question by {names} yet."
@@ -354,16 +383,22 @@ class Pipeline:
         values = {k: v for k, v in slots.items() if k in accepted}
         if "year" in slots and "year_from" in accepted:
             values["year_from"] = values["year_to"] = slots["year"]
+        if "birth_year" in accepted and "year" in slots:
+            values["birth_year"] = slots["year"]
+        if "kind" in template.defaults:
+            values["kind"] = "team" if re.search(router.TEAM_WORDS, cue) else "driver"
+        if "fragment" in accepted:
+            values["fragment"] = ex.fragment
         if "race_id" in accepted:
             values["race_id"] = slots.get("race_id") or self._race(slots, result, session, intent, sources)
             if values["race_id"] is None:
                 return
         if ex.top_n:
             values["limit"] = ex.top_n
-        elif template.id == "T_race_classification" and re.search(r"\bwon\b|\bwinn\w+|\bpodium\b", ex.masked):
+        elif template.id == "T_race_classification" and re.search(r"\bwon\b|\bwinn\w+|\bpodium\b", cue):
             values["limit"] = 3
         if "slowest" in accepted:
-            values["slowest"] = bool(re.search(r"\bslowest\b|\blongest\b", ex.masked))
+            values["slowest"] = bool(re.search(r"\bslowest\b|\blongest\b", cue))
 
         params = template.params(values)
         used = {s: v for s, v in slots.items() if accepted & set(HONOURED_BY.get(s, (s,)))}
@@ -372,7 +407,8 @@ class Pipeline:
         result.entities = self._entities(used, sources)
         result.template_id, result.cypher, result.params = template.id, template.cypher.strip(), params
         result.scope_note = template.scope
-        session.remember(intent, {s: v for s, v in slots.items() if s != "race_id"})
+        session.remember(intent, {s: v for s, v in slots.items() if s != "race_id"},
+                         template.id, cue)
 
         try:
             result.rows = self.graph.run(template.cypher, params)

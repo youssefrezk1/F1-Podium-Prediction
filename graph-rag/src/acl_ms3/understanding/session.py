@@ -36,11 +36,15 @@ class Session:
     last: dict = field(default_factory=dict)
     surname_choices: dict = field(default_factory=dict)   # "hamilton" -> driver id
     pending: dict | None = None                           # unanswered clarification
+    template_id: str | None = None                        # last query run
+    cue: str = ""                                         # its masked wording, for follow-ups
+    stale: bool = False   # the last question failed, so a short follow-up has nothing to attach to
 
-    def remember(self, intent: str, slots: dict):
+    def remember(self, intent: str, slots: dict, template_id: str | None = None, cue: str = ""):
         self.intent = intent
         self.context = dict(slots)
         self.last = merge(self.last, slots)
+        self.template_id, self.cue, self.stale = template_id, cue, False
 
     def snapshot(self, label) -> dict:
         """What the interface shows. label: function(slot, value) -> readable text."""

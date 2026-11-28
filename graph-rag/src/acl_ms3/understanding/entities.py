@@ -38,6 +38,8 @@ class Extraction:
     top_n: int | None = None
     grid: int | None = None
     pronoun: str | None = None   # "person" or "plural"
+    round: int | None = None
+    fragment: str | None = None  # word to search status descriptions for
     masked: str = ""             # entities replaced by placeholders, for the classifiers
 
     def of(self, kind: str) -> list[Mention]:
@@ -45,7 +47,7 @@ class Extraction:
 
     @property
     def has_entity(self) -> bool:
-        return bool(self.mentions or self.year or self.year_from or self.year_to)
+        return bool(self.mentions or self.year or self.year_from or self.year_to or self.round)
 
 
 def _years(text: str) -> tuple[dict, str]:
@@ -139,6 +141,11 @@ def extract(message: str, gaz: Gazetteer) -> Extraction:
         out.top_n = {"three": 3, "five": 5, "ten": 10}.get(top[1]) or int(top[1])
         out.top_n = max(1, min(out.top_n, 25))
     out.grid = _grid(text)
+    round_match = re.search(r"round (\d{1,2})", text)
+    out.round = int(round_match[1]) if round_match else None
+    fragment = re.search(r"(?:mention(?:s|ing)?|contain(?:s|ing)?|about|related to) (?:the |a |an )?([a-z]{3,20})",
+                         text) if re.search(r"status", text) else None
+    out.fragment = fragment[1] if fragment else None
 
     words = set(masked.split())
     if words & PRONOUNS_PERSON:
