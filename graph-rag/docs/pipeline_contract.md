@@ -12,7 +12,7 @@ pipeline = Pipeline()                 # create once (st.cache_resource)
 session = Session()                   # one per user (st.session_state)
 
 result = pipeline.handle("Who won the 2019 German Grand Prix?", session,
-                         models=["groq:<model>", "ollama:<model>"])   # optional, max 2 in the UI
+                         models=["groq:<model>", "groq:<other model>"])   # optional, max 2 in the UI
 ```
 
 - `handle` changes `session` in place and returns a `PipelineResult`.

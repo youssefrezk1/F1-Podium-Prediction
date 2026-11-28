@@ -8,11 +8,9 @@ import urllib.request
 
 from acl_ms3 import config  # noqa: F401  (loads .env)
 
-# provider -> (base URL, environment variable holding the key; None = no key needed)
+# provider -> (base URL, environment variable holding the key)
 PROVIDERS = {
     "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
-    "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
-    "ollama": ("http://localhost:11434/v1", None),
 }
 TIMEOUT_S = float(os.getenv("LLM_TIMEOUT_S", "60"))
 
@@ -31,11 +29,10 @@ def chat(model_id: str, messages: list[dict]) -> dict:
         provider, _, name = model_id.partition(":")
         base, key_variable = PROVIDERS[provider]
         headers = {"Content-Type": "application/json", "User-Agent": "acl-ms3"}
-        if key_variable:
-            key = os.getenv(key_variable)
-            if not key:
-                raise ApiError("missing key")
-            headers["Authorization"] = f"Bearer {key}"
+        key = os.getenv(key_variable)
+        if not key:
+            raise ApiError("missing key")
+        headers["Authorization"] = f"Bearer {key}"
         body = json.dumps({"model": name, "messages": messages, "temperature": 0}).encode()
         request = urllib.request.Request(f"{base}/chat/completions", data=body, headers=headers)
         started = time.perf_counter()
