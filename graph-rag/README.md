@@ -1,73 +1,99 @@
-# Formula 1 Assistant — Milestone 3
+# Formula 1 Graph-RAG Assistant (Milestone 3)
 
-A planning base for the Formula 1 Graph-RAG assistant. Our immediate focus is
-Part 1: understanding user questions through intent classification and entity
-extraction. The LLM-answer layer is owned by a teammate; prediction execution
-will be integrated separately.
+Answers Formula 1 questions from the Milestone 2 Neo4j knowledge graph. The graph supplies
+the facts; a language model only words them. The model never writes Cypher.
 
-## Current status
+**State:** the question-answering pipeline (brief Sections 1 to 3) has a working first
+version. The Streamlit app, the prediction module, the evaluations and the report are not
+done. See [docs/handoff.md](docs/handoff.md) for the requirement-by-requirement status.
 
-The ten intent family names are agreed. The specific question types, required
-inputs, outputs, and clarification rules still need review before implementation.
-See [intent scope](docs/intent-scope.md).
+## Setup
 
-Earlier experimental code and question definitions are retained under
-`archive/early-drafts/`. They are unapproved drafts, not the active application.
-There is no application to launch and no dependency installation is needed yet.
-
-```text
-.
-├── README.md
-├── docs/
-│   └── intent-scope.md
-├── pyproject.toml
-├── .env.example
-├── .gitignore
-└── archive/
-    └── early-drafts/
-```
-
-## Running the Phase 2 code
-
-Needs Python 3.12+ (installed through `uv`) and a git-ignored `.env` (see `.env.example`).
+1. Install [uv](https://docs.astral.sh/uv/). Python 3.12 or newer is needed.
+2. Copy `.env.example` to `.env` and fill in the Neo4j settings, `GROQ_API_KEY` and
+   `LLM_MODELS`. `.env` is git-ignored. **Never commit it.**
+3. Make sure the Neo4j database is running (local setup: see `docs/handoff.md`).
 
 ```powershell
 uv sync --python 3.13
-uv run python -m acl_ms3.understanding.gazetteer   # build data/gazetteer.json from the graph
-uv run pytest
-uv run python scripts/demo.py
 ```
 
-See `docs/intent_merge_plan.md` (design) and `docs/pipeline_contract.md` (interface).
-The sections below describe the earlier planning stage.
+## Run
 
-## Review-first workflow
+```powershell
+uv run pytest -q
+```
 
-1. Confirm what each intent family means.
-2. Select useful supported question types and define their inputs and outputs.
-3. Check the selected scope against the assignment requirements.
-4. Agree on clarification and conversation-memory behavior.
-5. Obtain the project owner's approval before changing code or running commands.
-6. Implement rule-based classification, entity handling, and a neural approach
-   using the same labels. Prepare formal evaluation after the first implementation,
-   separately from development examples.
+```powershell
+uv run python scripts/check_models.py
+```
 
-Four different questions per intent do not require four different capabilities.
-Do not inherit every question from the brainstorming catalog automatically.
+```powershell
+uv run python scripts/demo.py "How many podiums did Leclerc get in 2022?" "And in 2020?"
+```
 
-## Previous milestones and configuration
+Questions in one command share a conversation. `--model groq:<name>` (repeatable) picks
+models. `INTENT_CLASSIFIER=embedding` switches classifier (default `rules`); its first use
+downloads the `BAAI/bge-small-en-v1.5` model.
 
-This repository does not contain or modify Milestone 1 or Milestone 2.
-Future retrieval will connect to the existing Neo4j database, preserve its labels
-and relationship directions, and use predefined parameterized read queries.
-The LLM will not write Cypher. Model execution will load saved Milestone 1
-artifacts and preprocessing; it will not retrain the model inside the app.
+Tests that need the database use your `.env`. No test calls a language model.
 
-`.env.example` lists future Neo4j connection settings. Real credentials belong in
-an ignored `.env` file or environment variables. Configuration loading is not
-implemented. Users supply familiar names, codes, dates, and race details;
-database identifiers remain internal.
+Rebuild the entity name list only if the graph changes:
 
-Use Python 3.12 or newer when implementation resumes. The submission branch is
-`Milestone3`. Keep this repository private until the assignment's evaluation
-procedure calls for changing its visibility.
+```powershell
+uv run python -m acl_ms3.understanding.gazetteer
+```
+
+There is no Streamlit app yet, and no evaluation or report script yet.
+
+## Layout
+
+```text
+src/acl_ms3/
+  pipeline.py       Pipeline.handle(message, session): the one entry point
+  understanding/    intent classifiers, entity extraction, session cache
+  retrieval/        Cypher templates, router, Neo4j client, subgraph data
+  llm/              grounded prompt, Groq calls, fallback text
+  turnlog.py        one JSON line per turn in eval/results/turns.jsonl
+data/               name list (from the graph), aliases, classifier examples, MS1 mappings
+tests/              template, question-type and dialogue tests
+scripts/            demo and model connection check
+docs/               handoff, design decisions, interface contract
+eval/results/       logs now; evaluation result files later
+```
+
+## How a question is handled
+
+names and years found → names replaced by placeholders → intent classified → shared or
+missing names settled (ask if unclear) → template chosen → parameterised Cypher run →
+model words the rows → turn logged.
+
+- 14 intents; 52 chat templates and 3 pre-race templates for the prediction explanation.
+- No rows means "The knowledge graph has no data for that question"; no model is called.
+- If a model call fails: "API connection error" plus a direct reading of the rows.
+
+## Graph schema
+
+**The Milestone 2 schema is unchanged.** All queries are read-only; no label, relationship
+or property is added, renamed or removed.
+
+Points are Grand Prix points only (no sprints). Summed points are not official standings.
+Coverage: qualifying from 1994, Q3 from 2006, pit stops from 2011, fastest-lap rank from
+2004. The data ends in 2024.
+
+## Refused questions
+
+Sprint races, official standings, lap-by-lap times, practice sessions, tyres, weather,
+safety cars and red flags, reasons for penalties, engines, team principals, salaries,
+contracts, news, team radio, circuit length, opinions, and questions unrelated to
+Formula 1. Detection uses word lists, so an unusual wording may get "please rephrase"
+instead of a refusal.
+
+## Pre-race features (prediction)
+
+**To be written by the prediction owner** (the brief requires this README to state how the
+features are computed).
+
+## Submission
+
+The brief requires the branch `Milestone3` and a private repository until the evaluation.

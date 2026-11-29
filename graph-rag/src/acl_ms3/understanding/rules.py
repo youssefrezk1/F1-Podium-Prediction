@@ -3,8 +3,9 @@
 Rules see placeholders (<driver>, <team>, <circuit>, <gp>, <year>, <range>) instead of
 names, so they work for every driver and team. The order resolves the confusable pairs.
 
-Adapted from the family/operation baseline in archive/early-drafts (decision statuses,
-follow-up handling). These are initial rules: do not tune them until the test set is frozen.
+Adapted from an earlier family/operation baseline (decision statuses, follow-up handling),
+in git history at b1091db. These are initial rules: do not tune them until the test set is
+frozen.
 """
 import re
 

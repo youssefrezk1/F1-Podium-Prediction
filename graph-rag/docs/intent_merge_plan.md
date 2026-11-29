@@ -28,16 +28,12 @@ Sources: the MS3, MS2 and MS1 briefs and the F1 primer; this repo (commit `b1091
 author Youssef_Rezk); `ms3_intents_proposal_v2.xlsx` (all 8 sheets); `queries.txt` and the
 CSVs in the separate `ACL-MS2` folder. Nothing was run against Aura.
 
-## Cleanup: teammate's files awaiting approval
+## Cleanup (done 2026-11-29, with Youssef's agreement)
 
-Nothing here has been removed. These were created by Youssef; remove only after he agrees.
-Git history keeps them either way.
-
-| Item | Used by the app? | Suggestion |
-|---|---|---|
-| `archive/early-drafts/` (10 files) | No. His rule baseline was adapted into `understanding/rules.py` | Remove. First give `evaluation/intent_questions.json` (50 candidate questions) to the test-set writer if they want it |
-| `docs/intent-scope.md` | No. Superseded by this document | Remove |
-| `README.md`, planning sections | Out of date (says there is no application) | Rewrite as a README for the current project |
+Removed `archive/early-drafts/` and `docs/intent-scope.md`, and rewrote the README. They
+remain in git history at commit `b1091db`. **Sections 1 to 4 below describe the repository
+as it was before Phase 2; section 7 was the planned layout.** For the current state see
+`handoff.md` and the README.
 
 ## 1. What is in the repo
 
