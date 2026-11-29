@@ -32,10 +32,9 @@ from the same CSVs.
 
 ### Branches
 
-The work is on `claude/f1-intent-entity-extraction-ae95e9`. The submission branch is
+The work is on the branch `kareem`. The submission branch is
 `Milestone3`, which does **not** contain this work yet. This file alone is not enough: you
-need the code too. Check on GitHub that you can see the branch, with `docs/handoff.md` in
-it, before starting.
+need the code too. Get it with `git fetch origin` and then `git switch kareem`.
 
 ### Owners
 
@@ -221,7 +220,7 @@ one (fixed); shared 1950s wins double-counted in season points tables (fixed);
 
 ## 3. Suggested order
 
-1. Push the branch; set up the database.
+1. Get the `kareem` branch; set up the database.
 2. Start now, in parallel: the frozen intent test set, the QA test set, the Streamlit app
    (the contract is enough) and the prediction module.
 3. LLM evaluation script (with few-shot, pausing and resuming); save the first run.
