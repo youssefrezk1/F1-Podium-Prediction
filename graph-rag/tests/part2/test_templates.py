@@ -1,4 +1,4 @@
-"""Every template: static safety rules, a real run against Aura, and an empty-result case."""
+"""Every template: static safety, read-only Neo4j execution, and an empty-result case."""
 import os
 import re
 
@@ -19,11 +19,10 @@ OLD = RACE + "1990 British Grand Prix"        # no pit, qualifying or fastest-la
 
 REAL = {
     "T_driver_stats": {"driver_id": HAMILTON, "year_from": 2019, "year_to": 2019},
-    "T_driver_status_breakdown": {"driver_id": LECLERC, "year_from": 2022, "year_to": 2022},
     "T_driver_results_list": {"driver_id": NORRIS, "year_from": 2023, "year_to": 2023},
     "T_driver_points_by_season": {"driver_id": LECLERC},
     "T_constructor_stats": {"constructor_id": MERCEDES, "year_from": 2014, "year_to": 2021},
-    "T_constructor_status_breakdown": {"constructor_id": WILLIAMS, "year_from": 2021, "year_to": 2021},
+    'T_issue_summary': {"constructor_id": WILLIAMS, "year_from": 2021, "year_to": 2021},
     "T_constructor_points_split": {"constructor_id": REDBULL, "year_from": 2023, "year_to": 2023},
     "T_constructor_points_by_season": {"constructor_id": MCLAREN, "year_from": 2018, "year_to": 2024},
     "T_h2h_teammates": {"driver_id": HAMILTON, "driver2_id": BOTTAS, "constructor_id": MERCEDES},
@@ -33,7 +32,7 @@ REAL = {
     "T_race_classification": {"race_id": GERMAN19, "limit": 3},
     "T_race_driver_result": {"race_id": GERMAN19, "driver_id": VERSTAPPEN},
     "T_race_team_result": {"race_id": GERMAN19, "constructor_id": MERCEDES},
-    "T_race_retirements": {"race_id": GERMAN19},
+    'T_issue_event': {"race_id": GERMAN19},
     "T_race_fastest_lap": {"race_id": GERMAN19},
     "T_race_details": {"race_id": GERMAN19},
     "T_circuit_profile": {"circuit_id": MONACO},
@@ -66,21 +65,16 @@ REAL = {
     "T_drivers_for_both": {"constructor_id": FERRARI, "constructor2_id": MCLAREN},
     "T_rank_drivers": {"metric": "wins", "circuit_id": MONACO},
     "T_rank_constructors": {"metric": "wins"},
-    "T_seasons_covered": {},
-    "T_counts": {},
-    "T_coverage_by_table": {},
-    "T_status_list": {"fragment": "gearbox"},
     "T_pre_driver_circuit_record": {"driver_id": HAMILTON, "circuit_id": MONACO, "before_date": "2020-01-01"},
     "T_pre_constructor_reliability": {"constructor_id": WILLIAMS, "before_date": "2021-01-01", "since_date": "2019-01-01"},
     "T_pre_driver_recent_results": {"driver_id": NORRIS, "before_date": "2024-05-05"},
 }
 EMPTY = {
     "T_driver_stats": {"driver_id": HAMILTON, "year_from": 1960, "year_to": 1960},
-    "T_driver_status_breakdown": {"driver_id": HAMILTON, "year_from": 1960, "year_to": 1960},
     "T_driver_results_list": {"driver_id": HAMILTON, "year_from": 1960, "year_to": 1960},
     "T_driver_points_by_season": {"driver_id": NOBODY},
     "T_constructor_stats": {"constructor_id": MERCEDES, "year_from": 1980, "year_to": 1981},
-    "T_constructor_status_breakdown": {"constructor_id": MERCEDES, "year_from": 1980, "year_to": 1981},
+    'T_issue_summary': {"constructor_id": MERCEDES, "year_from": 1980, "year_to": 1981},
     "T_constructor_points_split": {"constructor_id": MERCEDES, "year_from": 1980, "year_to": 1981},
     "T_constructor_points_by_season": {"constructor_id": MERCEDES, "year_from": 1980, "year_to": 1981},
     "T_h2h_teammates": {"driver_id": HAMILTON, "driver2_id": NOBODY},
@@ -90,7 +84,7 @@ EMPTY = {
     "T_race_classification": {"race_id": -1},
     "T_race_driver_result": {"race_id": GERMAN19, "driver_id": NOBODY},
     "T_race_team_result": {"race_id": GERMAN19, "constructor_id": -1},
-    "T_race_retirements": {"race_id": -1},
+    'T_issue_event': {"race_id": -1},
     "T_race_fastest_lap": {"race_id": OLD},
     "T_race_details": {"race_id": -1},
     "T_circuit_profile": {"circuit_id": -1},
@@ -123,14 +117,19 @@ EMPTY = {
     "T_drivers_for_both": {"constructor_id": FERRARI, "constructor2_id": -1},
     "T_rank_drivers": {"metric": "wins", "nationality": "Egyptian"},
     "T_rank_constructors": {"metric": "wins", "nationality": "Egyptian"},
-    "T_seasons_covered": {"year_from": 2025, "year_to": 2030},
-    "T_counts": None,                 # counts a whole database, which is never empty
-    "T_coverage_by_table": None,      # same
-    "T_status_list": {"fragment": "zeppelin"},
     "T_pre_driver_circuit_record": {"driver_id": HAMILTON, "circuit_id": MONACO, "before_date": "1990-01-01"},
     "T_pre_constructor_reliability": {"constructor_id": WILLIAMS, "before_date": "1950-01-01"},
     "T_pre_driver_recent_results": {"driver_id": NORRIS, "before_date": "2019-01-01"},
 }
+
+REAL.update({
+    "T_issue_events": {"driver_id": HAMILTON, "issue_statuses": ["Engine"]},
+    "T_issue_comparison": {"constructor_id": FERRARI, "year_from": 2022, "year_to": 2023},
+})
+EMPTY.update({
+    "T_issue_events": {"driver_id": NOBODY},
+    "T_issue_comparison": {"constructor_id": NOBODY, "year_from": 2022, "year_to": 2023},
+})
 
 
 def test_every_template_has_both_cases():
@@ -146,7 +145,7 @@ def test_static_rules(template):
         assert not re.search(r"\b(CREATE|MERGE|DELETE|SET|REMOVE|DROP)\b", cypher), "read only"
 
 
-needs_aura = pytest.mark.skipif(not os.getenv("NEO4J_URI"), reason="no Neo4j settings")
+needs_graph = pytest.mark.skipif(not os.getenv("NEO4J_URI"), reason="no Neo4j settings")
 
 
 @pytest.fixture(scope="module")
@@ -171,7 +170,7 @@ def resolve(graph, slots):
     return out
 
 
-@needs_aura
+@needs_graph
 @pytest.mark.parametrize("template_id", TEMPLATES)
 def test_real_parameters_return_rows(graph, template_id):
     template = TEMPLATES[template_id]
@@ -183,14 +182,14 @@ def test_real_parameters_return_rows(graph, template_id):
         assert drawn["nodes"] and drawn["edges"] and drawn["statements"]
 
 
-@needs_aura
+@needs_graph
 @pytest.mark.parametrize("template_id", [t for t in TEMPLATES if EMPTY.get(t) is not None])
 def test_empty_result(graph, template_id):
     template = TEMPLATES[template_id]
     assert graph.run(template.cypher, template.params(resolve(graph, EMPTY[template_id]))) == []
 
 
-@needs_aura
+@needs_graph
 @pytest.mark.parametrize("template_id,extra", [
     ("T_pre_driver_circuit_record", {"driver_id": HAMILTON, "circuit_id": MONACO}),
     ("T_pre_driver_recent_results", {"driver_id": NORRIS}),

@@ -4,8 +4,13 @@
 def describe(rows: list[dict], scope: str) -> str:
     lines = ["From the knowledge graph:"]
     for row in rows:
-        lines.append("- " + "; ".join(f"{k.replace('_', ' ')}: {'not recorded' if v is None else v}"
-                                      for k, v in row.items()))
+        fields = []
+        for key, value in row.items():
+            if value is None:
+                value = ("not available in our dataset" if key == "Qualifying_Position"
+                         else "not recorded")
+            fields.append(f"{key.replace('_', ' ')}: {value}")
+        lines.append("- " + "; ".join(fields))
     if scope:
         lines.append(f"Scope: {scope}")
     return "\n".join(lines)

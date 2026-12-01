@@ -38,18 +38,22 @@ class Session:
     pending: dict | None = None                           # unanswered clarification
     template_id: str | None = None                        # last query run
     cue: str = ""                                         # its masked wording, for follow-ups
+    query_options: dict = field(default_factory=dict)      # last query's limit, direction and participant kind
     stale: bool = False   # the last question failed, so a short follow-up has nothing to attach to
 
-    def remember(self, intent: str, slots: dict, template_id: str | None = None, cue: str = ""):
+    def remember(self, intent: str, slots: dict, template_id: str | None = None, cue: str = "",
+                 *, query_options: dict | None = None):
         self.intent = intent
         self.context = dict(slots)
         self.last = merge(self.last, slots)
         self.template_id, self.cue, self.stale = template_id, cue, False
+        self.query_options = dict(query_options or {})
 
     def snapshot(self, label) -> dict:
         """What the interface shows. label: function(slot, value) -> readable text."""
         return {
             "intent": self.intent,
+            "query_options": dict(self.query_options),
             "slots": {s: {"value": v, "label": label(s, v)} for s, v in self.last.items()},
             "surname_choices": {s: {"value": v, "label": label("driver_id", v)}
                                 for s, v in self.surname_choices.items()},

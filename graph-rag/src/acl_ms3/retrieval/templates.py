@@ -5,6 +5,8 @@ Every template returns named columns and ends with LIMIT. Optional filters use
 """
 from dataclasses import dataclass, field
 
+from acl_ms3.understanding.issues import GROUPS, FAMILIES, AMBIGUOUS, ISSUE_STATUSES
+
 NOT_A_START = ["Did not qualify", "Did not prequalify", "Withdrew"]  # MS2 query 4 rule
 GP_POINTS = "Points are Grand Prix points only: sprint points are not in the knowledge graph."
 
@@ -35,7 +37,7 @@ class Template:
 
 
 DRIVER_STATS = Template(
-    id="T_driver_stats", intent="driver_stats",
+    id="T_driver_stats", intent="driver_performance",
     required=("driver_id",),
     optional=("year_from", "year_to", "circuit_id", "constructor_id"),
     defaults={"not_started": NOT_A_START},
@@ -64,7 +66,7 @@ LIMIT 1
 """)
 
 CONSTRUCTOR_STATS = Template(
-    id="T_constructor_stats", intent="constructor_stats",
+    id="T_constructor_stats", intent="constructor_performance",
     required=("constructor_id",),
     optional=("year_from", "year_to", "circuit_id"),
     scope=GP_POINTS + " Summed points are not official standings (before 1979 only a team's best car"
@@ -130,7 +132,7 @@ LIMIT 10
 """)
 
 RACE_CLASSIFICATION = Template(
-    id="T_race_classification", intent="race_result",
+    id="T_race_classification", intent="race_circuit_facts",
     required=("race_id",), optional=("limit",), defaults={"limit": 10},
     scope="Grand Prix classification in finishing order, limited to the top rows shown. " + GP_POINTS,
     cypher="""
@@ -155,7 +157,7 @@ LIMIT $limit
 """)
 
 CIRCUIT_PROFILE = Template(
-    id="T_circuit_profile", intent="circuit_info",
+    id="T_circuit_profile", intent="race_circuit_facts",
     required=("circuit_id",), optional=("year_from", "year_to"),
     scope="Race counts cover the Grands Prix in the knowledge graph, within the years asked for.",
     cypher="""
@@ -210,14 +212,15 @@ WHERE p.milliseconds IS NOT NULL
 RETURN race.name AS Race, race.year AS Year, d.forename + ' ' + d.surname AS Driver,
        p.stop AS Stop_Number, p.lap AS Lap, p.duration AS Duration,
        p.milliseconds AS Milliseconds
-ORDER BY CASE WHEN $slowest THEN -p.milliseconds ELSE p.milliseconds END, Driver
+ORDER BY CASE WHEN $slowest THEN -p.milliseconds ELSE p.milliseconds END, Driver, Stop_Number
 LIMIT 5
 """,
     graph_cypher="""
 MATCH (race:Race {raceId: $race_id})<-[f:FOR_RACE]-(p:PitStop)-[b:BY_DRIVER]->(d:Driver)
 WHERE p.milliseconds IS NOT NULL
 WITH race, f, p, b, d
-ORDER BY CASE WHEN $slowest THEN -p.milliseconds ELSE p.milliseconds END, d.surname
+ORDER BY CASE WHEN $slowest THEN -p.milliseconds ELSE p.milliseconds END,
+         d.forename + ' ' + d.surname, p.stop
 LIMIT 5
 RETURN [race, p, d] AS nodes, [f, b] AS rels
 LIMIT 5
@@ -240,7 +243,7 @@ LIMIT $limit
 """)
 
 DRIVER_PROFILE = Template(
-    id="T_driver_profile", intent="driver_info",
+    id="T_driver_profile", intent="driver_performance",
     required=("driver_id",),
     scope="Code and permanent number are not recorded for many older drivers.",
     cypher="""
@@ -252,7 +255,7 @@ LIMIT 1
 """)
 
 CONSTRUCTOR_PROFILE = Template(
-    id="T_constructor_profile", intent="constructor_info",
+    id="T_constructor_profile", intent="constructor_performance",
     required=("constructor_id",),
     scope="Renamed teams are separate constructors in this data.",
     cypher="""
@@ -265,7 +268,7 @@ LIMIT 1
 """)
 
 RANK_DRIVERS = Template(
-    id="T_rank_drivers", intent="records_rankings",
+    id="T_rank_drivers", intent="driver_performance",
     required=("metric",),
     optional=("year_from", "year_to", "circuit_id", "nationality", "limit"),
     defaults={"limit": 5, "not_started": NOT_A_START},
@@ -295,19 +298,6 @@ ORDER BY Value DESC, Driver
 LIMIT $limit
 """)
 
-SEASONS_COVERED = Template(
-    id="T_seasons_covered", intent="dataset_stats",
-    optional=("year_from", "year_to"),
-    scope="Describes what this knowledge graph records.",
-    cypher="""
-MATCH (s:Season)
-WHERE ($year_from IS NULL OR s.year >= $year_from)
-  AND ($year_to IS NULL OR s.year <= $year_to)
-WITH count(s) AS seasons, min(s.year) AS earliest, max(s.year) AS latest
-WHERE seasons > 0
-RETURN seasons AS Seasons_Recorded, earliest AS Earliest_Season, latest AS Latest_Season
-LIMIT 1
-""")
 
 # ----------------------------------------------------------------------------------------
 # Widened set. A list query returns a Total_... column counted by the database before
@@ -341,28 +331,8 @@ _TEAM_FILTERS = ("year_from", "year_to", "circuit_id")
 
 # ------------------------------------------------------------------ driver_stats
 
-DRIVER_STATUS = Template(
-    id="T_driver_status_breakdown", intent="driver_stats",
-    required=("driver_id",), optional=_DRIVER_FILTERS, defaults={"not_started": NOT_A_START},
-    scope="Counts race entries by finishing status. A retirement is a start whose status is not"
-          " 'Finished' and does not start with '+'.",
-    cypher=_DRIVER_ROWS + """
-WITH d, st.status AS status, count(res) AS times
-ORDER BY times DESC, status
-WITH d, collect({status: status, times: times,
-                 classified: status = 'Finished' OR status STARTS WITH '+'}) AS items
-WITH d, items,
-     reduce(t = 0, i IN items | t + i.times) AS entries,
-     reduce(t = 0, i IN items | t + CASE WHEN i.classified OR i.status IN $not_started
-                                         THEN 0 ELSE i.times END) AS retirements
-UNWIND items AS i
-RETURN d.forename + ' ' + d.surname AS Driver, i.status AS Status, i.times AS Times,
-       i.classified AS Classified_Finish, entries AS Total_Entries, retirements AS Total_Retirements
-LIMIT 25
-""")
-
 DRIVER_RESULTS = Template(
-    id="T_driver_results_list", intent="driver_stats",
+    id="T_driver_results_list", intent="driver_performance",
     required=("driver_id",), optional=_DRIVER_FILTERS + ("limit",), defaults={"limit": 30},
     scope="One row per race entry in date order, limited to the rows shown. " + GP_POINTS,
     cypher=_DRIVER_ROWS + """
@@ -378,7 +348,7 @@ LIMIT $limit
 """)
 
 DRIVER_BY_SEASON = Template(
-    id="T_driver_points_by_season", intent="driver_stats",
+    id="T_driver_points_by_season", intent="driver_performance",
     required=("driver_id",), optional=_DRIVER_FILTERS,
     scope=GP_POINTS + " Summed points are not official championship standings.",
     cypher=_DRIVER_ROWS + """
@@ -392,28 +362,8 @@ LIMIT 75
 
 # ------------------------------------------------------------------ constructor_stats
 
-CONSTRUCTOR_STATUS = Template(
-    id="T_constructor_status_breakdown", intent="constructor_stats",
-    required=("constructor_id",), optional=_TEAM_FILTERS,
-    scope="Counts car entries by finishing status. Not classified means the status is not"
-          " 'Finished' and does not start with '+'. The data does not say whether a cause was mechanical.",
-    cypher=_CONSTRUCTOR_ROWS + """
-WITH team, st.status AS status, count(res) AS times
-ORDER BY times DESC, status
-WITH team, collect({status: status, times: times,
-                    classified: status = 'Finished' OR status STARTS WITH '+'}) AS items
-WITH team, items,
-     reduce(t = 0, i IN items | t + i.times) AS entries,
-     reduce(t = 0, i IN items | t + CASE WHEN i.classified THEN 0 ELSE i.times END) AS notClassified
-UNWIND items AS i
-RETURN team.constructor_name AS Constructor, i.status AS Status, i.times AS Times,
-       i.classified AS Classified_Finish, entries AS Total_Car_Entries,
-       notClassified AS Total_Not_Classified
-LIMIT 25
-""")
-
 CONSTRUCTOR_SPLIT = Template(
-    id="T_constructor_points_split", intent="constructor_stats",
+    id="T_constructor_points_split", intent="constructor_performance",
     required=("constructor_id",), optional=_TEAM_FILTERS,
     scope=GP_POINTS + " Points are those scored in this team's cars.",
     cypher=_CONSTRUCTOR_ROWS + """
@@ -428,7 +378,7 @@ LIMIT 30
 """)
 
 CONSTRUCTOR_BY_SEASON = Template(
-    id="T_constructor_points_by_season", intent="constructor_stats",
+    id="T_constructor_points_by_season", intent="constructor_performance",
     required=("constructor_id",), optional=_TEAM_FILTERS,
     scope=GP_POINTS + " Summed points are not official standings.",
     cypher=_CONSTRUCTOR_ROWS + """
@@ -521,7 +471,7 @@ LIMIT 1
 # ------------------------------------------------------------------ race_result
 
 RACE_DRIVER_RESULT = Template(
-    id="T_race_driver_result", intent="race_result",
+    id="T_race_driver_result", intent="race_circuit_facts",
     required=("race_id", "driver_id"), scope="One driver's record in one Grand Prix. " + GP_POINTS,
     cypher="""
 MATCH (race:Race {raceId: $race_id})<-[:FOR_RACE]-(res:Result)-[:BY_DRIVER]->(d:Driver {driverId: $driver_id}),
@@ -543,7 +493,7 @@ LIMIT 5
 """)
 
 RACE_TEAM_RESULT = Template(
-    id="T_race_team_result", intent="race_result",
+    id="T_race_team_result", intent="race_circuit_facts",
     required=("race_id", "constructor_id"), scope="One team's cars in one Grand Prix. " + GP_POINTS,
     cypher="""
 MATCH (race:Race {raceId: $race_id})<-[:FOR_RACE]-(res:Result)-[:FOR_CONSTRUCTOR]->(team:Constructor {constructorId: $constructor_id}),
@@ -562,33 +512,8 @@ RETURN [race, res, d, team] AS nodes, [f, b, fc] AS rels
 LIMIT 20
 """)
 
-RACE_RETIREMENTS = Template(
-    id="T_race_retirements", intent="race_result",
-    required=("race_id",),
-    scope="Entries whose status is not 'Finished' and does not start with '+'. This includes"
-          " disqualifications and non-starts.",
-    cypher="""
-MATCH (race:Race {raceId: $race_id})<-[:FOR_RACE]-(res:Result)-[:BY_DRIVER]->(d:Driver),
-      (res)-[:HAS_STATUS]->(st:Status)
-WHERE NOT (st.status = 'Finished' OR st.status STARTS WITH '+')
-WITH race, res, d, st
-ORDER BY res.positionOrder
-WITH race, collect({driver: d.forename + ' ' + d.surname, laps: res.laps, status: st.status}) AS items
-UNWIND items AS i
-RETURN race.name AS Race, race.year AS Year, i.driver AS Driver, i.laps AS Laps_Completed,
-       i.status AS Status, size(items) AS Total_Not_Classified
-LIMIT 40
-""",
-    graph_cypher="""
-MATCH (race:Race {raceId: $race_id})<-[f:FOR_RACE]-(res:Result)-[b:BY_DRIVER]->(d:Driver),
-      (res)-[hs:HAS_STATUS]->(st:Status)
-WHERE NOT (st.status = 'Finished' OR st.status STARTS WITH '+')
-RETURN [race, res, d, st] AS nodes, [f, b, hs] AS rels
-LIMIT 40
-""")
-
 RACE_FASTEST_LAP = Template(
-    id="T_race_fastest_lap", intent="race_result",
+    id="T_race_fastest_lap", intent="race_circuit_facts",
     required=("race_id",), scope="Fastest-lap data starts in 2004.",
     cypher="""
 MATCH (race:Race {raceId: $race_id})<-[:FOR_RACE]-(res:Result)-[:BY_DRIVER]->(d:Driver),
@@ -608,7 +533,7 @@ LIMIT 3
 """)
 
 RACE_DETAILS = Template(
-    id="T_race_details", intent="race_result",
+    id="T_race_details", intent="race_circuit_facts",
     required=("race_id",), scope="Start time is not recorded for many older races.",
     cypher="""
 MATCH (race:Race {raceId: $race_id})-[:AT_CIRCUIT]->(c:Circuit)
@@ -627,7 +552,7 @@ LIMIT 1
 # ------------------------------------------------------------------ circuit_info
 
 CIRCUIT_WINNERS = Template(
-    id="T_circuit_winners", intent="circuit_info",
+    id="T_circuit_winners", intent="race_circuit_facts",
     required=("circuit_id",), optional=("year_from", "year_to"),
     scope="Grand Prix winners at this circuit, most recent first, limited to the rows shown.",
     cypher="""
@@ -636,8 +561,8 @@ MATCH (c:Circuit {circuitId: $circuit_id})<-[:AT_CIRCUIT]-(race:Race)<-[:FOR_RAC
 WHERE res.position = 1
   AND ($year_from IS NULL OR race.year >= $year_from)
   AND ($year_to IS NULL OR race.year <= $year_to)
-WITH c, race, d, team
-ORDER BY race.date DESC, d.surname
+WITH c, race, res, d, team
+ORDER BY race.date DESC, d.surname, d.forename, res.resultId
 WITH c, collect({year: race.year, race: race.name, driver: d.forename + ' ' + d.surname,
                  team: team.constructor_name, id: race.raceId}) AS items
 UNWIND items AS i
@@ -647,19 +572,20 @@ RETURN c.circuit_name AS Circuit, i.year AS Year, i.race AS Race, i.driver AS Wi
 LIMIT 30
 """,
     graph_cypher="""
-MATCH (c:Circuit {circuitId: $circuit_id})<-[at:AT_CIRCUIT]-(race:Race)<-[f:FOR_RACE]-(res:Result)-[b:BY_DRIVER]->(d:Driver)
+MATCH (c:Circuit {circuitId: $circuit_id})<-[at:AT_CIRCUIT]-(race:Race)<-[f:FOR_RACE]-(res:Result)-[b:BY_DRIVER]->(d:Driver),
+      (res)-[fc:FOR_CONSTRUCTOR]->(team:Constructor)
 WHERE res.position = 1
   AND ($year_from IS NULL OR race.year >= $year_from)
   AND ($year_to IS NULL OR race.year <= $year_to)
-WITH c, at, race, f, res, b, d
-ORDER BY race.date DESC
-LIMIT 10
-RETURN [c, race, res, d] AS nodes, [at, f, b] AS rels
-LIMIT 10
+WITH c, at, race, f, res, b, d, fc, team
+ORDER BY race.date DESC, d.surname, d.forename, res.resultId
+LIMIT 30
+RETURN [c, race, res, d, team] AS nodes, [at, f, b, fc] AS rels
+LIMIT 30
 """)
 
 CIRCUIT_SEARCH = Template(
-    id="T_circuit_search", intent="circuit_info",
+    id="T_circuit_search", intent="race_circuit_facts",
     required=("country",), scope="Circuits recorded in the knowledge graph.",
     cypher="""
 MATCH (c:Circuit {circuit_country: $country})
@@ -675,66 +601,91 @@ LIMIT 40
 
 # ------------------------------------------------------------------ qualifying_grid
 
-RACE_QUALIFYING = Template(
-    id="T_race_qualifying", intent="qualifying_grid",
-    required=("race_id",), optional=("limit",), defaults={"limit": 10},
-    scope="Qualifying order and times where recorded (from 1994). The starting grid can differ"
-          " because of penalties. If a race has no qualifying data, the starting grid is shown"
-          " instead and the Source column says so.",
-    cypher="""
+QUALIFYING_SCOPE = (
+    "Qualifying position is the recorded ranking in qualifying; Starting_Grid is the recorded "
+    "numbered position for the race start. Show both when available. They can differ because "
+    "of penalties, other starting-order adjustments, or historical weekend formats. "
+    "A difference alone does not identify a penalty, its size, or its recipient. "
+    "Qualifying coverage is incomplete, especially in older years. A missing qualifying "
+    "position means it is unavailable in this dataset, not that qualifying did not happen "
+    "or that the driver failed to qualify. Only an explicit recorded status can establish "
+    "'Did not qualify' or 'Did not prequalify'. A recorded grid number alone does not prove "
+    "the driver started: do not describe entries marked 'Did not qualify', 'Did not prequalify' "
+    "or 'Withdrew' as race starts. A missing Q1/Q2/Q3 time does not establish "
+    "the reason: the driver may not have reached that part, may have set no time, the part "
+    "may not apply to that era's format, or the data may be incomplete. "
+    "A null Starting_Grid means no positive numbered slot is recorded; do not infer a pit-lane start."
+)
+
+# The table and graph must select the same capped rows, including grid fallback.
+_RACE_QUALIFYING_ROWS = """
 MATCH (race:Race {raceId: $race_id})
 OPTIONAL MATCH (race)<-[:FOR_RACE]-(q:Qualifying)-[:BY_DRIVER]->(qd:Driver),
                (q)-[:FOR_CONSTRUCTOR]->(qt:Constructor)
 OPTIONAL MATCH (qd)<-[:BY_DRIVER]-(started:Result)-[:FOR_RACE]->(race)
-WITH race, q, qd, qt, min(started.grid) AS grid
+OPTIONAL MATCH (started)-[:HAS_STATUS]->(startStatus:Status)
+WITH race, q, qd, qt, min(CASE WHEN started.grid > 0 THEN started.grid END) AS grid,
+     collect(DISTINCT startStatus.status) AS statuses
 WITH race, collect(CASE WHEN q IS NOT NULL THEN
        {pos: q.position, driver: qd.forename + ' ' + qd.surname, team: qt.constructor_name,
-        grid: grid, q1: q.q1, q2: q.q2, q3: q.q3, source: 'qualifying data'} END) AS quali
+        grid: grid, q1: q.q1, q2: q.q2, q3: q.q3, statuses: statuses, fact: q,
+        source: 'qualifying data'} END) AS quali
 OPTIONAL MATCH (race)<-[:FOR_RACE]-(res:Result)-[:BY_DRIVER]->(gd:Driver),
                (res)-[:FOR_CONSTRUCTOR]->(gt:Constructor)
-WHERE size(quali) = 0 AND res.grid > 0
+WHERE NOT EXISTS { MATCH (gd)<-[:BY_DRIVER]-(:Qualifying)-[:FOR_RACE]->(race) }
+OPTIONAL MATCH (res)-[:HAS_STATUS]->(st:Status)
 WITH race, quali, collect(CASE WHEN res IS NOT NULL THEN
-       {pos: res.grid, driver: gd.forename + ' ' + gd.surname, team: gt.constructor_name,
-        grid: res.grid, source: 'starting grid (no qualifying data)'} END) AS fromGrid
+       {pos: null, driver: gd.forename + ' ' + gd.surname, team: gt.constructor_name,
+        grid: CASE WHEN res.grid > 0 THEN res.grid END,
+        statuses: CASE WHEN st IS NULL THEN [] ELSE [st.status] END, fact: res,
+        source: 'qualifying record unavailable in this dataset'} END) AS fromGrid
 UNWIND quali + fromGrid AS i
-RETURN race.name AS Race, race.year AS Year, i.pos AS Position, i.driver AS Driver,
+WITH race, i ORDER BY coalesce(i.pos, i.grid, 999999), i.driver, i.fact.number
+LIMIT $limit
+"""
+
+RACE_QUALIFYING = Template(
+    id="T_race_qualifying", intent="qualifying_grid",
+    required=("race_id",), optional=("limit",), defaults={"limit": 10},
+    scope=QUALIFYING_SCOPE,
+    cypher=_RACE_QUALIFYING_ROWS + """
+RETURN race.name AS Race, race.year AS Year, i.pos AS Qualifying_Position, i.driver AS Driver,
        i.team AS Constructor, i.grid AS Starting_Grid, i.q1 AS Q1, i.q2 AS Q2, i.q3 AS Q3,
-       i.source AS Source
-ORDER BY Position, Driver
+       i.statuses AS Recorded_Result_Status, i.source AS Source
 LIMIT $limit
 """,
-    graph_cypher="""
-MATCH (race:Race {raceId: $race_id})<-[f:FOR_RACE]-(q:Qualifying)-[b:BY_DRIVER]->(d:Driver),
-      (q)-[fc:FOR_CONSTRUCTOR]->(team:Constructor)
-WITH race, f, q, b, d, fc, team
-ORDER BY q.position
-LIMIT $limit
-RETURN [race, q, d, team] AS nodes, [f, b, fc] AS rels
+    graph_cypher=_RACE_QUALIFYING_ROWS + """
+WITH race, i.fact AS fact
+MATCH (fact)-[f:FOR_RACE]->(race), (fact)-[b:BY_DRIVER]->(d:Driver),
+      (fact)-[fc:FOR_CONSTRUCTOR]->(team:Constructor)
+RETURN [race, fact, d, team] AS nodes, [f, b, fc] AS rels
 LIMIT $limit
 """)
 
 DRIVER_QUALIFYING_RACE = Template(
     id="T_driver_qualifying_race", intent="qualifying_grid",
     required=("race_id", "driver_id"),
-    scope="Qualifying data starts in 1994; a missing Q2 or Q3 time usually means the driver did"
-          " not reach that part. If the race has no qualifying data, only the starting grid is shown.",
+    scope=QUALIFYING_SCOPE,
     cypher="""
 MATCH (race:Race {raceId: $race_id}), (d:Driver {driverId: $driver_id})
 OPTIONAL MATCH (race)<-[:FOR_RACE]-(q:Qualifying)-[:BY_DRIVER]->(d)
 OPTIONAL MATCH (race)<-[:FOR_RACE]-(res:Result)-[:BY_DRIVER]->(d)
-WITH race, d, q, min(res.grid) AS grid,
-     EXISTS { MATCH (:Qualifying)-[:FOR_RACE]->(race) } AS raceHasQualifying
-WHERE q IS NOT NULL OR (NOT raceHasQualifying AND grid IS NOT NULL)
+OPTIONAL MATCH (res)-[:HAS_STATUS]->(st:Status)
+WITH race, d, q, min(CASE WHEN res.grid > 0 THEN res.grid END) AS grid,
+     count(res) AS resultCount, collect(DISTINCT st.status) AS resultStatuses
+WHERE q IS NOT NULL OR resultCount > 0
 RETURN race.name AS Race, race.year AS Year, d.forename + ' ' + d.surname AS Driver,
        q.position AS Qualifying_Position, q.q1 AS Q1, q.q2 AS Q2, q.q3 AS Q3, grid AS Starting_Grid,
-       CASE WHEN q IS NULL THEN 'starting grid (no qualifying data)' ELSE 'qualifying data' END AS Source
+       resultStatuses AS Recorded_Result_Status,
+       CASE WHEN q IS NULL THEN 'qualifying record unavailable in this dataset' ELSE 'qualifying data' END AS Source
 LIMIT 1
 """,
     graph_cypher="""
-MATCH (race:Race {raceId: $race_id})<-[f:FOR_RACE]-(q:Qualifying)-[b:BY_DRIVER]->(d:Driver {driverId: $driver_id}),
-      (q)-[fc:FOR_CONSTRUCTOR]->(team:Constructor)
-RETURN [race, q, d, team] AS nodes, [f, b, fc] AS rels
-LIMIT 1
+MATCH (race:Race {raceId: $race_id})<-[f:FOR_RACE]-(fact)-[b:BY_DRIVER]->(d:Driver {driverId: $driver_id}),
+      (fact)-[fc:FOR_CONSTRUCTOR]->(team:Constructor)
+WHERE fact:Qualifying OR fact:Result
+RETURN [race, fact, d, team] AS nodes, [f, b, fc] AS rels
+LIMIT 10
 """)
 
 DRIVER_POLES = Template(
@@ -979,7 +930,7 @@ LIMIT 60
 # ------------------------------------------------------------------ driver_info
 
 DRIVER_SEARCH = Template(
-    id="T_driver_search", intent="driver_info",
+    id="T_driver_search", intent="driver_performance",
     optional=("nationality", "birth_year"),
     scope="Drivers recorded in the knowledge graph.",
     cypher="""
@@ -996,7 +947,7 @@ LIMIT 40
 """)
 
 DRIVER_TEAMS = Template(
-    id="T_driver_teams", intent="driver_info",
+    id="T_driver_teams", intent="driver_performance",
     required=("driver_id",), scope="Teams appearing in the driver's race results.",
     cypher="""
 MATCH (d:Driver {driverId: $driver_id})<-[:BY_DRIVER]-(res:Result)-[:FOR_CONSTRUCTOR]->(team:Constructor),
@@ -1011,7 +962,7 @@ LIMIT 25
 """)
 
 DRIVER_CAREER_SPAN = Template(
-    id="T_driver_career_span", intent="driver_info",
+    id="T_driver_career_span", intent="driver_performance",
     required=("driver_id",), scope="First and last race entries recorded; the data ends in 2024.",
     cypher="""
 MATCH (d:Driver {driverId: $driver_id})<-[:BY_DRIVER]-(:Result)-[:FOR_RACE]->(race:Race)
@@ -1030,7 +981,7 @@ LIMIT 1
 # ------------------------------------------------------------------ constructor_info
 
 CONSTRUCTOR_DRIVERS = Template(
-    id="T_constructor_drivers", intent="constructor_info",
+    id="T_constructor_drivers", intent="constructor_performance",
     required=("constructor_id",), optional=("year_from", "year_to"),
     scope="Drivers appearing in this team's race results.",
     cypher="""
@@ -1049,7 +1000,7 @@ LIMIT 40
 """)
 
 CONSTRUCTOR_SEARCH = Template(
-    id="T_constructor_search", intent="constructor_info",
+    id="T_constructor_search", intent="constructor_performance",
     required=("nationality",), scope="Renamed teams are separate constructors in this data.",
     cypher="""
 MATCH (team:Constructor {constructor_nationality: $nationality})
@@ -1062,7 +1013,7 @@ LIMIT 60
 """)
 
 DRIVERS_FOR_BOTH = Template(
-    id="T_drivers_for_both", intent="constructor_info",
+    id="T_drivers_for_both", intent="constructor_performance",
     required=("constructor_id", "constructor2_id"),
     scope="Drivers with a race result for both teams, at any time.",
     cypher="""
@@ -1079,7 +1030,7 @@ LIMIT 80
 # ------------------------------------------------------------------ records_rankings
 
 RANK_CONSTRUCTORS = Template(
-    id="T_rank_constructors", intent="records_rankings",
+    id="T_rank_constructors", intent="constructor_performance",
     required=("metric",),
     optional=("year_from", "year_to", "circuit_id", "nationality", "limit"),
     defaults={"limit": 5, "not_started": NOT_A_START},
@@ -1109,64 +1060,9 @@ ORDER BY Value DESC, Constructor
 LIMIT $limit
 """)
 
-# ------------------------------------------------------------------ dataset_stats
 
-COUNTS = Template(
-    id="T_counts", intent="dataset_stats",
-    scope="Number of records of each type in this knowledge graph.",
-    cypher="""
-MATCH (d:Driver) WITH count(d) AS drivers
-MATCH (c:Constructor) WITH drivers, count(c) AS constructors
-MATCH (k:Circuit) WITH drivers, constructors, count(k) AS circuits
-MATCH (r:Race) WITH drivers, constructors, circuits, count(r) AS races
-MATCH (s:Season) WITH drivers, constructors, circuits, races, count(s) AS seasons
-MATCH (x:Result) WITH drivers, constructors, circuits, races, seasons, count(x) AS results
-MATCH (q:Qualifying) WITH drivers, constructors, circuits, races, seasons, results, count(q) AS qualifying
-MATCH (p:PitStop)
-RETURN drivers AS Drivers, constructors AS Constructors, circuits AS Circuits, races AS Races,
-       seasons AS Seasons, results AS Race_Results, qualifying AS Qualifying_Records,
-       count(p) AS Pit_Stops
-LIMIT 1
-""")
 
-COVERAGE = Template(
-    id="T_coverage_by_table", intent="dataset_stats",
-    scope="First and last season with at least one record of each kind. Coverage inside those"
-          " years may still be incomplete.",
-    cypher="""
-MATCH (q:Qualifying)-[:FOR_RACE]->(r:Race)
-WITH min(r.year) AS qFirst, max(r.year) AS qLast,
-     min(CASE WHEN q.q2 IS NOT NULL THEN r.year END) AS q2First,
-     min(CASE WHEN q.q3 IS NOT NULL THEN r.year END) AS q3First
-MATCH (p:PitStop)-[:FOR_RACE]->(r:Race)
-WITH qFirst, qLast, q2First, q3First, min(r.year) AS pFirst, max(r.year) AS pLast
-MATCH (x:Result)-[:FOR_RACE]->(r:Race)
-WITH qFirst, qLast, q2First, q3First, pFirst, pLast, min(r.year) AS xFirst, max(r.year) AS xLast,
-     min(CASE WHEN x.rank IS NOT NULL THEN r.year END) AS lapFirst
-UNWIND [{data: 'Race results', first: xFirst, last: xLast},
-        {data: 'Qualifying', first: qFirst, last: qLast},
-        {data: 'Q2 times', first: q2First, last: qLast},
-        {data: 'Q3 times', first: q3First, last: qLast},
-        {data: 'Pit stops', first: pFirst, last: pLast},
-        {data: 'Fastest-lap rank', first: lapFirst, last: xLast}] AS row
-RETURN row.data AS Data, row.first AS First_Season, row.last AS Last_Season
-LIMIT 6
-""")
 
-STATUS_LIST = Template(
-    id="T_status_list", intent="dataset_stats",
-    optional=("fragment",), scope="Status descriptions recorded for race results, most used first.",
-    cypher="""
-MATCH (st:Status)
-WHERE $fragment IS NULL OR toLower(st.status) CONTAINS toLower($fragment)
-OPTIONAL MATCH (st)<-[:HAS_STATUS]-(res:Result)
-WITH st, count(res) AS used
-ORDER BY used DESC, st.status
-WITH collect({status: st.status, used: used}) AS items
-UNWIND items AS i
-RETURN i.status AS Status, i.used AS Race_Results, size(items) AS Total_Matching_Statuses
-LIMIT 40
-""")
 
 # ------------------------------------------------------------------ pre-race facts (Section 4)
 # Not chat intents. Only races strictly before $before_date ("YYYY-MM-DD") are used.
@@ -1223,13 +1119,96 @@ ORDER BY Date DESC
 LIMIT $limit
 """)
 
+# ------------------------------------------------------------------ recorded issues
+
+_ISSUE_OPTIONS = ("driver_id", "constructor_id", "circuit_id", "race_id", "year_from", "year_to",
+                  "issue_statuses", "issue_outcome", "limit")
+_ISSUE_DEFAULTS = {"issue_statuses": ISSUE_STATUSES, "issue_outcome": None, "limit": 30,
+                   "issue_groups": GROUPS, "issue_families": FAMILIES, "ambiguous_statuses": AMBIGUOUS}
+_ISSUE_SCOPE = (
+    "Recorded Result-entry labels, not verified root causes or unique physical incidents. "
+    "Outcome and reason are separate; numeric classification does not prove physical finishing. "
+    "R means recorded retirement; W withdrawal; F failure to qualify; N not classified; "
+    "D disqualification; E exclusion. Withdrawal does not universally mean did not start. "
+    "Never infer an actual start or retirement from grid zero or zero laps. "
+    "Generic labels remain unspecified. Mechanical groups are conservative analyst groupings. "
+    "Counts are Result entries; historical shared entries are not deduplicated. "
+    "No retirement rates or causal explanations are calculated. Output is limited to the rows shown."
+)
+_ISSUE_ROWS = """
+MATCH (res:Result)-[:BY_DRIVER]->(d:Driver), (res)-[:FOR_CONSTRUCTOR]->(team:Constructor),
+      (res)-[:HAS_STATUS]->(st:Status), (res)-[:FOR_RACE]->(race:Race)-[:IN_SEASON]->(s:Season),
+      (race)-[:AT_CIRCUIT]->(c:Circuit)
+WHERE ($driver_id IS NULL OR d.driverId = $driver_id)
+  AND ($constructor_id IS NULL OR team.constructorId = $constructor_id)
+  AND ($circuit_id IS NULL OR c.circuitId = $circuit_id)
+  AND ($race_id IS NULL OR race.raceId = $race_id)
+  AND ($year_from IS NULL OR s.year >= $year_from)
+  AND ($year_to IS NULL OR s.year <= $year_to)
+  AND st.status IN $issue_statuses
+  AND ($issue_outcome IS NULL OR res.positionText = $issue_outcome)
+"""
+_ISSUE_RETURN = """
+RETURN d.forename + ' ' + d.surname AS Driver, team.constructor_name AS Constructor,
+       s.year AS Year, race.name AS Race, st.status AS Recorded_Reason,
+       res.positionText AS Outcome_Code,
+       CASE WHEN res.positionText =~ '[0-9]+' THEN 'numeric classification'
+            WHEN res.positionText = 'R' THEN 'recorded retirement'
+            WHEN res.positionText = 'W' THEN 'withdrawal'
+            WHEN res.positionText = 'F' THEN 'failed to qualify'
+            WHEN res.positionText = 'N' THEN 'not classified'
+            WHEN res.positionText = 'D' THEN 'disqualified'
+            WHEN res.positionText = 'E' THEN 'excluded' ELSE 'unknown' END AS Recorded_Outcome,
+       $issue_groups[st.status] AS Reason_Group,
+       $issue_families[st.status] AS Mechanical_Family,
+       st.status IN $ambiguous_statuses AS Reason_Ambiguous
+"""
+ISSUE_EVENT = Template(
+    id="T_issue_event", intent="recorded_issues", required=("race_id",),
+    optional=tuple(x for x in _ISSUE_OPTIONS if x != "race_id"), defaults=_ISSUE_DEFAULTS,
+    scope=_ISSUE_SCOPE, cypher=_ISSUE_ROWS + _ISSUE_RETURN + """
+ORDER BY Driver, Constructor, Recorded_Reason, Outcome_Code
+LIMIT $limit
+""")
+ISSUE_EVENTS = Template(
+    id="T_issue_events", intent="recorded_issues", optional=_ISSUE_OPTIONS, defaults=_ISSUE_DEFAULTS,
+    scope=_ISSUE_SCOPE, cypher=_ISSUE_ROWS + _ISSUE_RETURN + """
+ORDER BY Year DESC, Race, Driver, Constructor, Recorded_Reason, Outcome_Code
+LIMIT $limit
+""")
+ISSUE_SUMMARY = Template(
+    id="T_issue_summary", intent="recorded_issues", optional=_ISSUE_OPTIONS,
+    defaults={**_ISSUE_DEFAULTS, "limit": 10}, scope=_ISSUE_SCOPE,
+    cypher=_ISSUE_ROWS + """
+WITH res, st ORDER BY res.positionText
+RETURN st.status AS Recorded_Reason, collect(DISTINCT res.positionText) AS Outcome_Codes,
+       $issue_groups[st.status] AS Reason_Group,
+       $issue_families[st.status] AS Mechanical_Family,
+       st.status IN $ambiguous_statuses AS Reason_Ambiguous, count(res) AS Entry_Count
+ORDER BY Entry_Count DESC, Recorded_Reason
+LIMIT $limit
+""")
+ISSUE_COMPARISON = Template(
+    id="T_issue_comparison", intent="recorded_issues", required=("year_from", "year_to"),
+    optional=tuple(x for x in _ISSUE_OPTIONS if x not in ("year_from", "year_to")),
+    defaults=_ISSUE_DEFAULTS,
+    scope=_ISSUE_SCOPE + " Compares raw counts per season; exposure differs, so counts are not failure probabilities.",
+    cypher=_ISSUE_ROWS + """
+WITH res, st, s ORDER BY res.positionText
+RETURN s.year AS Year, st.status AS Recorded_Reason, collect(DISTINCT res.positionText) AS Outcome_Codes,
+       $issue_groups[st.status] AS Reason_Group,
+       st.status IN $ambiguous_statuses AS Reason_Ambiguous, count(res) AS Entry_Count
+ORDER BY Year, Entry_Count DESC, Recorded_Reason
+LIMIT $limit
+""")
+
 PRE_RACE_TEMPLATES = (PRE_DRIVER_CIRCUIT, PRE_CONSTRUCTOR_RELIABILITY, PRE_DRIVER_RECENT)
 
 TEMPLATES = {t.id: t for t in (
-    DRIVER_STATS, DRIVER_STATUS, DRIVER_RESULTS, DRIVER_BY_SEASON,
-    CONSTRUCTOR_STATS, CONSTRUCTOR_STATUS, CONSTRUCTOR_SPLIT, CONSTRUCTOR_BY_SEASON,
+    DRIVER_STATS, DRIVER_RESULTS, DRIVER_BY_SEASON,
+    CONSTRUCTOR_STATS, CONSTRUCTOR_SPLIT, CONSTRUCTOR_BY_SEASON,
     H2H_TEAMMATES, H2H_TOTALS, H2H_GRID, H2H_CONSTRUCTORS,
-    RACE_CLASSIFICATION, RACE_DRIVER_RESULT, RACE_TEAM_RESULT, RACE_RETIREMENTS,
+    RACE_CLASSIFICATION, RACE_DRIVER_RESULT, RACE_TEAM_RESULT,
     RACE_FASTEST_LAP, RACE_DETAILS,
     CIRCUIT_PROFILE, CIRCUIT_WINNERS, CIRCUIT_SEARCH,
     RACE_QUALIFYING, DRIVER_QUALIFYING_RACE, DRIVER_POLES, DRIVER_Q3, RACE_GRID_GAINS,
@@ -1240,6 +1219,6 @@ TEMPLATES = {t.id: t for t in (
     DRIVER_PROFILE, DRIVER_SEARCH, DRIVER_TEAMS, DRIVER_CAREER_SPAN,
     CONSTRUCTOR_PROFILE, CONSTRUCTOR_DRIVERS, CONSTRUCTOR_SEARCH, DRIVERS_FOR_BOTH,
     RANK_DRIVERS, RANK_CONSTRUCTORS,
-    SEASONS_COVERED, COUNTS, COVERAGE, STATUS_LIST,
+    ISSUE_EVENT, ISSUE_SUMMARY, ISSUE_EVENTS, ISSUE_COMPARISON,
     *PRE_RACE_TEMPLATES,
 )}

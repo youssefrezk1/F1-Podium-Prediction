@@ -1,6 +1,6 @@
 """message + session -> intent, entities, template, rows, answers, log record.
 
-The contract for callers is docs/pipeline_contract.md.
+The contract for callers is docs/handoff.md (Integration API).
 """
 import os
 import re
@@ -14,8 +14,9 @@ from acl_ms3.retrieval.templates import TEMPLATES
 from acl_ms3.understanding import entities, rules
 from acl_ms3.understanding.entities import find_races, narrow
 from acl_ms3.understanding.gazetteer import Gazetteer, normalise
-from acl_ms3.understanding.intents import Decision, is_elliptical
+from acl_ms3.understanding.intents import OUT_OF_SCOPE_CUES, Decision, is_elliptical, metadata_request
 from acl_ms3.understanding.session import Session, merge
+from acl_ms3.understanding.issues import ALL_STATUSES, status_filter
 
 OUT_OF_SCOPE_REPLY = "I don't have the knowledge to answer that question."
 NO_DATA_REPLY = "The knowledge graph has no data for that question."
@@ -24,8 +25,8 @@ STALE_REPLY = ("I couldn't answer your last question, so I don't know what to ap
                "Please ask the full question.")
 API_ERROR = "API connection error"
 
-RACE_INTENTS = ("race_result", "qualifying_grid", "pit_stops", "podium_prediction")
-TEAM_INTENTS = ("constructor_stats", "constructor_info")
+RACE_INTENTS = ("race_circuit_facts", "qualifying_grid", "pit_stops", "podium_prediction", "recorded_issues")
+TEAM_INTENTS = ("constructor_performance",)
 ASK = {
     "driver_id": "Which driver do you mean?",
     "driver2_id": "Who should I compare them with?",
@@ -42,7 +43,7 @@ ASK = {
 }
 # Never filled from the cache for a new question: the user has to name them.
 NOT_FROM_CACHE = ("driver2_id", "constructor2_id", "metric", "country", "nationality",
-                  "year_from", "year_to", "before_date")
+                  "driver_id", "constructor_id", "year_from", "year_to", "before_date")
 # slot named in a message -> template parameters that can honour it
 HONOURED_BY = {
     "driver_id": ("driver_id",), "driver2_id": ("driver2_id",),
@@ -73,6 +74,8 @@ class PipelineResult:
     answers: list = field(default_factory=list)
     prediction: dict | None = None
     log: dict = field(default_factory=dict)
+    prompt_style: str = "zero_shot"
+    request_context: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -109,8 +112,11 @@ class Pipeline:
 
     # ------------------------------------------------------------------ public
 
-    def handle(self, message: str, session: Session, models: list[str] | None = None) -> PipelineResult:
-        result = PipelineResult(message=message)
+    def handle(self, message: str, session: Session, models: list[str] | None = None, *,
+               prompt_style: str = "zero_shot") -> PipelineResult:
+        if prompt_style not in prompts.STYLES:
+            raise ValueError(f"Unknown prompt style: {prompt_style}")
+        result = PipelineResult(message=message, prompt_style=prompt_style)
         try:
             self._turn(message, session, models, result)
         except Clarify as ask:
@@ -142,8 +148,28 @@ class Pipeline:
                 message, forced = pending["message"], pending["intent"]
 
         extraction = entities.extract(message, self.gaz)
-        if pending and forced is None and extraction.has_entity and not rules.match(extraction.masked):
+        if extraction.errors:
+            session.pending = pending
+            if not pending:
+                session.stale = True
+            result.status, result.reply = "clarify", " ".join(extraction.errors)
+            result.clarification = {"question": result.reply, "slot": None, "options": []}
+            return
+        metric_reply = pending and pending["slot"] == "metric" and router.metric_in(extraction.masked)
+        if (pending and forced is None and (extraction.has_entity or metric_reply)
+                and not rules.match(extraction.masked)
+                and not OUT_OF_SCOPE_CUES.search(extraction.masked)
+                and not metadata_request(extraction)):
             # A typed answer ("2019", "German Grand Prix"): keep the question, add the value.
+            if not self._answers_pending_slot(pending["slot"], extraction):
+                # An unrelated entity is not an answer to "Which season?".
+                # Keep the unfinished question without adding an unintended filter.
+                session.pending = pending
+                result.intent = pending["intent"]
+                result.intent_info = Decision(pending["intent"], "follow_up", "rules",
+                                              "reply does not provide the requested detail").to_dict()
+                raise Clarify(pending.get("question") or ASK.get(pending["slot"], REPHRASE_REPLY),
+                              pending["slot"], pending["options"])
             forced, carried, resolved = pending["intent"], dict(pending["slots"]), dict(pending["resolved"])
             typed = True
             # keep the original question's wording so the router still sees what was asked
@@ -154,6 +180,7 @@ class Pipeline:
         result.intent, result.intent_info = decision.intent, decision.to_dict()
 
         if decision.intent == "out_of_scope":   # the cache is left untouched
+            session.pending = pending
             result.status, result.reply = "out_of_scope", OUT_OF_SCOPE_REPLY
             return
         if decision.intent is None:
@@ -169,20 +196,42 @@ class Pipeline:
         # A clicked choice re-runs the original message, so it stays a follow-up if it was one.
         # A typed answer already carries the earlier slots.
         elliptical = not typed and is_elliptical(extraction.masked)
-        state = {"message": pending["message"] if typed else message, "intent": intent,
+        # Keep a typed answer in the replayable question. If it is ambiguous,
+        # selecting a candidate must not lose the newly supplied name.
+        state = {"message": f"{pending['message']} {message}" if typed else message, "intent": intent,
                  "resolved": resolved, "carried": carried, "masked": extraction.masked}
+        result.request_context = state["message"]
         try:
-            slots, sources = self._slots(intent, extraction, session, elliptical, resolved, carried)
+            slots, sources = self._slots(intent, extraction, session, elliptical, resolved, carried,
+                                         reply_slot=pending["slot"] if typed else None)
             self._run(intent, extraction, session, slots, sources, elliptical, result, models)
         except Clarify as ask:
             session.pending = {**state, "slot": ask.slot, "options": ask.options,
+                               "question": ask.question,
                                "phrase": ask.phrase,
                                "slots": getattr(ask, "slots", carried)}
             raise
 
+    @staticmethod
+    def _answers_pending_slot(slot, extraction):
+        if slot == "year":
+            return extraction.year is not None
+        if slot in ("year_from", "year_to"):
+            return extraction.year_from is not None and extraction.year_to is not None
+        if slot == "metric":
+            return router.metric_in(extraction.masked) is not None
+        kind = {"driver_id": "driver", "driver2_id": "driver",
+                "constructor_id": "constructor", "constructor2_id": "constructor",
+                "circuit_id": "circuit", "gp_name": "gp", "nationality": "nationality",
+                "country": "country"}.get(slot)
+        if kind:
+            return bool(extraction.of(kind) or (
+                kind in ("driver", "constructor") and extraction.of("driver_or_team")))
+        return True  # a choice between question types or race candidates
+
     # ------------------------------------------------------------------ entities
 
-    def _slots(self, intent, ex, session, elliptical, resolved, carried):
+    def _slots(self, intent, ex, session, elliptical, resolved, carried, *, reply_slot=None):
         base = dict(session.context) if elliptical else {}
         named, sources = {}, {}
 
@@ -195,7 +244,8 @@ class Pipeline:
         if ex.round is not None:
             named["round"] = ex.round
         metric = router.metric_in(ex.masked)
-        if intent == "records_rankings" and metric:
+        if (intent in ("driver_performance", "constructor_performance") and metric
+                and (rules.question_kind(ex.masked) or (None,))[0] == "records_rankings"):
             named["metric"] = metric
 
         timed = merge(merge(base, carried), named)
@@ -225,6 +275,8 @@ class Pipeline:
                 else:
                     kind, candidates = "driver", [v for k, v in candidates if k == "driver"]
             slot = kind + ("_id" if not found[kind] else "2_id")
+            if not found[kind] and reply_slot in (f"{kind}_id", f"{kind}2_id"):
+                slot = reply_slot
             value = self._pick(slot, kind, type(mention)(kind, mention.text, candidates), session,
                                resolved, ask=intent != "podium_prediction",
                                years=years, race_ids=race_ids)
@@ -232,8 +284,13 @@ class Pipeline:
                 found[kind].append(value)
 
         for kind, values in found.items():
+            if len(values) > 2:
+                self._missing("I can compare at most two drivers or two constructors. "
+                              "Please ask about one pair.", None, {})
             first, second = f"{kind}_id", f"{kind}2_id"
-            if ex.pronoun == "person" and kind == "driver" and values and intent == "head_to_head":
+            if reply_slot == second and len(values) == 1:
+                named[second] = values[0]          # answer to "Who should I compare them with?"
+            elif ex.pronoun == "person" and kind == "driver" and values and intent == "head_to_head":
                 named[second] = values[0]          # "compare him with Bottas"
             elif elliptical and len(values) == 1 and base.get(second):
                 named[second] = values[0]          # in a comparison, replace the second one
@@ -329,7 +386,7 @@ class Pipeline:
             session.remember(intent, slots)
             return
 
-        if intent == "race_result" and not {"gp_name", "circuit_id"} & slots.keys() \
+        if intent == "race_circuit_facts" and not {"gp_name", "circuit_id"} & slots.keys() \
                 and re.search(r"\bwho won\b", ex.masked):
             year = slots.get("year", "")
             self._missing_choice(
@@ -340,6 +397,14 @@ class Pipeline:
                  {"label": f"Points leader of {year}", "value": None,
                   "reply": f"Who scored the most points in {year}?"}] if year else [], slots)
 
+        if (intent == "head_to_head" and "constructor_id" in slots
+                and "constructor2_id" not in slots and "driver_id" not in slots):
+            self._missing(ASK["constructor2_id"], "constructor2_id", slots)
+
+        if intent == "recorded_issues" and len(set(re.findall(r"\b\d{4}\b", result.message))) > 2:
+            result.status, result.reply = "unsupported", "Please compare individual seasons within one year range; two separate periods are not supported yet."
+            session.stale = True
+            return
         template, why, specific = router.route(intent, ex.masked, slots)
         cue = ex.masked
         if elliptical and session.intent == intent and session.template_id:
@@ -350,10 +415,14 @@ class Pipeline:
             if not specific and fits:
                 template, why = previous, ""
             cue = f"{session.cue} {ex.masked}"     # keep "slowest", "teams", "podium"...
+            result.request_context = cue
         if template is None:
             session.stale = True
             result.status, result.reply = "unsupported", why
             return
+
+        previous_options = (session.query_options if elliptical and session.intent == intent
+                            and session.template_id == template.id else {})
 
         self._fill_required(intent, template, session, slots, sources)
         for need in template.required:
@@ -386,35 +455,62 @@ class Pipeline:
         if "birth_year" in accepted and "year" in slots:
             values["birth_year"] = slots["year"]
         if "kind" in template.defaults:
-            values["kind"] = "team" if re.search(router.TEAM_WORDS, cue) else "driver"
-        if "fragment" in accepted:
-            values["fragment"] = ex.fragment
-        if "race_id" in accepted:
+            if re.search(router.TEAM_WORDS, ex.masked):
+                values["kind"] = "team"
+            elif re.search(r"\bdrivers?\b", ex.masked):
+                values["kind"] = "driver"
+            else:
+                values["kind"] = previous_options.get("kind", template.defaults["kind"])
+        if ("race_id" in template.required or slots.get("race_id") is not None
+                or ("race_id" in accepted and slots.get("gp_name"))):
+            if "year" not in slots and slots.get("race_id") is None:
+                self._missing(ASK["year"], "year", slots)
             values["race_id"] = slots.get("race_id") or self._race(slots, result, session, intent, sources)
             if values["race_id"] is None:
                 return
         if ex.top_n:
             values["limit"] = ex.top_n
-        elif template.id == "T_race_classification" and re.search(r"\bwon\b|\bwinn\w+|\bpodium\b", cue):
+        elif template.id == "T_race_classification" and re.search(r"\bwon\b|\bwinn\w+|\bpodium\b", ex.masked):
             values["limit"] = 3
+        elif "limit" in accepted and "limit" in previous_options:
+            values["limit"] = previous_options["limit"]
         if "slowest" in accepted:
-            values["slowest"] = bool(re.search(r"\bslowest\b|\blongest\b", cue))
+            if re.search(r"\bslowest\b|\blongest\b", ex.masked):
+                values["slowest"] = True
+            elif re.search(r"\bfastest\b|\bquickest\b|\bshortest\b", ex.masked):
+                values["slowest"] = False
+            else:
+                values["slowest"] = previous_options.get("slowest", False)
+
+        if intent == "recorded_issues":
+            chosen = status_filter(ex.masked)
+            retirement = bool(re.search(r"\bretir\w*|\bdnfs?\b|\bdid not finish\b|\bnon finishers?\b", ex.masked))
+            values["issue_outcome"] = ("R" if retirement else previous_options.get("issue_outcome"))
+            values["issue_statuses"] = (chosen or previous_options.get("issue_statuses")
+                                      or (ALL_STATUSES if retirement else template.defaults["issue_statuses"]))
+            if re.search(r"\bnot (?:mechanical|engine|gearbox|accident|collision)\b", ex.masked):
+                result.status, result.reply = "unsupported", "Please use a positive recorded-issue filter; issue exclusions are not supported."
+                session.stale = True
+                return
 
         params = template.params(values)
         used = {s: v for s, v in slots.items() if accepted & set(HONOURED_BY.get(s, (s,)))}
-        if "race_id" in params:
+        if params.get("race_id") is not None:
             used["race_id"], sources["race_id"] = params["race_id"], "derived"
         result.entities = self._entities(used, sources)
         result.template_id, result.cypher, result.params = template.id, template.cypher.strip(), params
         result.scope_note = template.scope
         session.remember(intent, {s: v for s, v in slots.items() if s != "race_id"},
-                         template.id, cue)
+                         template.id, cue,
+                         query_options={k: params[k] for k in ("limit", "slowest", "kind", "issue_statuses", "issue_outcome")
+                                        if k in params})
 
         try:
             result.rows = self.graph.run(template.cypher, params)
             if result.rows and template.graph_cypher:
                 result.graph = subgraph.build(self.graph.run_records(template.graph_cypher, params))
         except Exception:
+            session.stale = True
             result.status, result.reply = "error", "The knowledge graph could not be queried."
             return
         if not result.rows:
@@ -422,7 +518,9 @@ class Pipeline:
             return
 
         result.status = "answer"
-        messages = prompts.build(result.message, intent, result.entities, result.rows, template.scope)
+        messages = prompts.build(result.message, intent, result.entities, result.rows, template.scope,
+                                 style=result.prompt_style, request_context=result.request_context,
+                                 parameters=params)
         wanted = models or providers.available_models()[:1] or [None]
         result.answers = [self._answer(model, messages, result) for model in wanted]
 
@@ -453,8 +551,21 @@ class Pipeline:
         try:
             if model is None:
                 raise providers.ApiError("no model configured")
-            answer.update(self.chat(model, messages))
-        except providers.ApiError:
+            generated = self.chat(model, messages)
+            answer.update(generated)  # Preserve billed usage even if validation rejects the text.
+            # Reject the demonstrated date-copying failure; this is not a full
+            # faithfulness check (natural-language dates/associations need review).
+            date_pattern = r"\b\d{4}-\d{2}-\d{2}\b"
+            supplied_dates = set(re.findall(date_pattern, messages[-1]["content"]))
+            if set(re.findall(date_pattern, generated["text"])) - supplied_dates:
+                raise providers.ApiError("unsupported date in generated answer")
+        except providers.ApiError as error:
+            # Non-final responses can still report billed usage. Retain it in
+            # the turn log while keeping fallback text out of model-quality means.
+            for source, target in (("prompt_tokens", "input_tokens"),
+                                   ("completion_tokens", "output_tokens")):
+                if error.usage.get(source) is not None:
+                    answer[target] = error.usage[source]
             answer.update(error=API_ERROR, used_fallback=True,
                           text=fallback.describe(result.rows, result.scope_note))
         return answer
@@ -486,12 +597,14 @@ class Pipeline:
         return {
             "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "session_id": session.session_id, "message": result.message,
+            "prompt_style": result.prompt_style, "request_context": result.request_context,
             "status": result.status, "intent": result.intent, "intent_info": result.intent_info,
             "entities": result.entities, "template_id": result.template_id,
             "cypher": result.cypher, "params": result.params, "rows": result.rows,
             "reply": result.reply, "prediction": result.prediction,
             "models": [{"model": a["model"], "prompt": a["prompt"], "answer": a["text"],
                         "error": a["error"], "latency_s": a["latency_s"],
+                        "used_fallback": a["used_fallback"],
                         "input_tokens": a["input_tokens"], "output_tokens": a["output_tokens"]}
                        for a in result.answers],
         }

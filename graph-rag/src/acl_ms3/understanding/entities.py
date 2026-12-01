@@ -10,10 +10,10 @@ from dataclasses import dataclass, field
 from acl_ms3.understanding.gazetteer import Gazetteer, normalise
 
 FIRST_YEAR, LAST_YEAR = 1950, 2024
-YEAR = r"(19[5-9]\d|20\d\d)"
+YEAR = r"(\d{4})"  # Preserve out-of-coverage years; retrieval should return no data, not drop the filter.
 PRONOUNS_PERSON = {"he", "him", "his", "she", "her", "hers"}
 PRONOUNS_PLURAL = {"they", "them", "their"}
-PLACEHOLDER = {"driver": "<driver>", "constructor": "<team>", "circuit": "<circuit>",
+PLACEHOLDER = {"driver": "<driver>", "constructor": "<team>", "driver_or_team": "<driver_or_team>", "circuit": "<circuit>",
                "gp": "<gp>", "nationality": "<nationality>", "country": "<country>"}
 # When one phrase has several kinds, the first listed kind is used.
 KIND_ORDER = ("gp", "constructor", "driver", "circuit", "country", "nationality")
@@ -39,8 +39,8 @@ class Extraction:
     grid: int | None = None
     pronoun: str | None = None   # "person" or "plural"
     round: int | None = None
-    fragment: str | None = None  # word to search status descriptions for
     masked: str = ""             # entities replaced by placeholders, for the classifiers
+    errors: list[str] = field(default_factory=list)
 
     def of(self, kind: str) -> list[Mention]:
         return [m for m in self.mentions if m.kind == kind]
@@ -53,7 +53,7 @@ class Extraction:
 def _years(text: str) -> tuple[dict, str]:
     """Return year slots and the text with year expressions replaced by <year> / <range>."""
     rules = (
-        (rf"\b(?:between|from) {YEAR} (?:and|to|until|through) {YEAR}\b",
+        (rf"\b(?:between|from|since) {YEAR} (?:and|to|until|through) {YEAR}\b",
          lambda m: {"year_from": int(m[1]), "year_to": int(m[2])}),
         (rf"\b{YEAR} (?:to )?{YEAR}\b",   # "2014-2021" after punctuation removal
          lambda m: {"year_from": int(m[1]), "year_to": int(m[2])}),
@@ -67,7 +67,8 @@ def _years(text: str) -> tuple[dict, str]:
         match = re.search(pattern, text)
         if match:
             found = slots(match)
-            if found["year_from"] > found["year_to"]:
+            if (found["year_from"] > found["year_to"]
+                    and not re.match(r"(?:before|after|since)\b", match[0])):
                 found = {"year_from": found["year_to"], "year_to": found["year_from"]}
             return found, text[:match.start()] + "<range>" + text[match.end():]
     years = re.findall(rf"\b{YEAR}\b", text)
@@ -95,8 +96,16 @@ def extract(message: str, gaz: Gazetteer) -> Extraction:
     text = normalise(message)
     tokens = text.split()
     capitalised = {normalise(w) for i, w in enumerate(re.findall(r"[^\W\d_]+", message))
-                   if i > 0 and w[0].isupper()}
+                   if i > 0 and w[0].isupper() and not message.isupper()}
     out = Extraction()
+    if not text:
+        out.errors.append("Please enter a question.")
+    if re.search(r"\b(?:excluding|except|without|other than)\b|\bnot (?:at|in|for|with)\b", text):
+        out.errors.append("Exclusion filters are not supported yet. Please ask using a positive filter.")
+    if re.search(r"\b\d{4}[-/]\d{1,2}[-/]\d{1,2}\b", message):
+        out.errors.append("Full calendar-date filters are not supported here. Please use a season year.")
+    if re.search(r"\b(?:from|grid(?: position)?|starting(?: from)?)\s+(?:p\s*)?[-−]\s*\d+", message, re.I):
+        out.errors.append("A starting position cannot be negative. Please supply a positive numbered position.")
 
     pieces, i = [], 0
     while i < len(tokens):
@@ -124,34 +133,52 @@ def extract(message: str, gaz: Gazetteer) -> Extraction:
             pieces.append(tokens[i])
             i += 1
 
-    # Driver codes only when typed in capitals inside an otherwise normal sentence.
-    if not message.isupper():
-        for code in re.findall(r"\b[A-Z]{3}\b", message):
-            key = code.casefold()
-            if code in gaz.codes and key in pieces:
-                pieces[pieces.index(key)] = "<driver>"
-                out.mentions.append(Mention("driver", key, list(gaz.codes[code])))
+    # Capitalized known codes also work in an entirely uppercase question.
+    for code in re.findall(r"\b[A-Z]{3}\b", message):
+        key = code.casefold()
+        if code in gaz.codes and key in pieces:
+            pieces[pieces.index(key)] = "<driver>"
+            out.mentions.append(Mention("driver", key, list(gaz.codes[code])))
+    for key in re.findall(r"\bcode\s+([a-z]{3})\b", text):
+        if key.upper() in gaz.codes and key in pieces:
+            pieces[pieces.index(key)] = "<driver>"
+            out.mentions.append(Mention("driver", key, list(gaz.codes[key.upper()])))
 
-    masked = " ".join(pieces)
+    # In a comparison with a definite driver, a shared driver/team surname such
+    # as Prost must not make the classifier see one driver and one team.
+    # Candidates stay unresolved; the pipeline still handles name resolution.
+    ambiguous_word = "<driver>" if out.of("driver") else "<team>"
+    masked = " ".join(ambiguous_word if p == "<driver_or_team>" else p for p in pieces)
     slots, masked = _years(masked)
     out.year, out.year_from, out.year_to = (slots.get(k) for k in ("year", "year_from", "year_to"))
 
-    top = re.search(r"\btop (\d{1,2}|three|five|ten)\b", text)
+    top = re.search(r"\btop\s+([-−]?\d+|three|five|ten)\b", message.casefold())
     if top:
-        out.top_n = {"three": 3, "five": 5, "ten": 10}.get(top[1]) or int(top[1])
-        out.top_n = max(1, min(out.top_n, 25))
+        if len(top[1]) <= 3 or top[1] in ("three", "five", "ten"):
+            out.top_n = {"three": 3, "five": 5, "ten": 10}.get(top[1]) or int(top[1].replace("−", "-"))
+        if out.top_n is None or not 1 <= out.top_n <= 25:
+            out.errors.append("Please choose a top-N count between 1 and 25.")
     out.grid = _grid(text)
-    round_match = re.search(r"round (\d{1,2})", text)
-    out.round = int(round_match[1]) if round_match else None
-    fragment = re.search(r"(?:mention(?:s|ing)?|contain(?:s|ing)?|about|related to) (?:the |a |an )?([a-z]{3,20})",
-                         text) if re.search(r"status", text) else None
-    out.fragment = fragment[1] if fragment else None
+    round_match = re.search(r"\bround\s+([-−]?\d+)\b", message, re.I)
+    if round_match and len(round_match[1]) > 5:
+        out.errors.append("Please supply a reasonable positive round number.")
+    else:
+        out.round = int(round_match[1].replace("−", "-")) if round_match else None
+    if out.round is not None and out.round <= 0:
+        out.errors.append("A round number must be positive.")
+    for kind, name in (("gp", "Grand Prix"), ("circuit", "circuit")):
+        if len({tuple(m.candidates) for m in out.of(kind)}) > 1:
+            out.errors.append(f"Please ask about one {name} at a time.")
 
     words = set(masked.split())
     if words & PRONOUNS_PERSON:
         out.pronoun = "person"
         masked = " ".join("<driver>" if w in PRONOUNS_PERSON else w for w in masked.split())
-    elif words & PRONOUNS_PLURAL:
+    elif words & PRONOUNS_PLURAL and not (
+            words & PRONOUNS_PLURAL == {"their"}
+            and re.search(r"\b(?:drivers|teams|constructors)\b", masked.split("their", 1)[0])):
+        # "drivers and their reasons" refers to this sentence, not a cached team.
+        # Standalone "their", "they" and "them" still need conversation context.
         out.pronoun = "plural"
     out.masked = masked
     return out

@@ -9,5 +9,7 @@ __pycache__/
 .DS_Store
 evaluation/results/
 eval/results/turns.jsonl
+eval/results/**/.evaluation.lock
 logs/
 *.inspect.ndjson
+.cache/

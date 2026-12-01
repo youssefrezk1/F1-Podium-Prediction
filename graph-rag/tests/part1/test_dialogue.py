@@ -89,7 +89,7 @@ def test_choice_inside_a_follow_up_keeps_the_context(ask):
     asked = ask("What about Verstappen?")
     assert asked.status == "clarify"
     chosen = ask(asked.clarification["options"][-1]["reply"])
-    assert chosen.status == "answer" and chosen.intent == "driver_stats"
+    assert chosen.status == "answer" and chosen.intent == 'driver_performance'
 
 
 def test_new_intent_keeps_the_cached_race(ask):

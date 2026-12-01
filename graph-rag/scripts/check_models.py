@@ -2,7 +2,7 @@
 
     uv run python scripts/check_models.py
 """
-import os
+import argparse
 import sys
 
 from acl_ms3.llm import prompts, providers
@@ -12,8 +12,9 @@ HINTS = {
     "missing key": "add the key to .env in this project folder",
     "HTTP 401": "the key was rejected",
     "HTTP 403": "access refused for this key or network",
+    "HTTP 402": "provider credit/quota requirement; no paid fallback is selected automatically",
     "HTTP 404": "this model id is not available to your account",
-    "HTTP 429": "rate limit reached; wait a minute",
+    "HTTP 429": "rate limit reached; respect retry-after or check the provider quota reset",
 }
 # A fixed, real result (2019 German GP podium) so every model gets the same input.
 ROWS = [{"Finishing_Order": 1, "Driver": "Max Verstappen", "Constructor": "Red Bull", "Grid": 2},
@@ -23,14 +24,21 @@ ROWS = [{"Finishing_Order": 1, "Driver": "Max Verstappen", "Constructor": "Red B
 
 def main() -> int:
     sys.stdout.reconfigure(encoding="utf-8")
+    argparse.ArgumentParser(description=__doc__).parse_args()
     models = providers.available_models()
     if not models:
         print("LLM_MODELS is empty. See .env.example.")
         return 1
-    if any(m.startswith("groq:") for m in models) and not os.getenv("GROQ_API_KEY"):
-        print("GROQ_API_KEY is empty: paste your key after 'GROQ_API_KEY=' in .env and save.")
-        return 1
-    messages = prompts.build("Who was on the podium at the 2019 German Grand Prix?", "race_result",
+    for model in models:
+        provider = model.partition(":")[0]
+        if provider not in providers.PROVIDERS:
+            print(f"Unsupported provider: {provider}")
+            return 1
+        key_variable = providers.PROVIDERS[provider][1]
+        if not providers.credential_slots(provider):
+            print(f"{key_variable} is empty: add it to .env and save.")
+            return 1
+    messages = prompts.build("Who was on the podium at the 2019 German Grand Prix?", "race_circuit_facts",
                              {"race_id": {"label": "2019 German Grand Prix"}}, ROWS,
                              TEMPLATES["T_race_classification"].scope)
     failed = 0

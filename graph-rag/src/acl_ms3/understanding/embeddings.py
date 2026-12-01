@@ -10,13 +10,16 @@ import numpy as np
 
 from acl_ms3.config import DATA
 from acl_ms3.understanding import rules
-from acl_ms3.understanding.intents import (OUT_OF_SCOPE_CUES, Decision, is_elliptical,
-                                          outside_f1)
+from acl_ms3.understanding.intents import (LABELS, OUT_OF_SCOPE_CUES, Decision, is_elliptical,
+                                          metadata_request, outside_f1)
 
+SETTINGS_PATH = DATA / "embedding_settings.json"
+SETTINGS = json.loads(SETTINGS_PATH.read_text()) if SETTINGS_PATH.exists() else {}
 MODEL = os.getenv("EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
-# PROVISIONAL: not calibrated. Calibrate on development questions once the test set is frozen.
-MIN_SCORE = float(os.getenv("EMBEDDING_MIN_SCORE", "0.70"))
-MIN_MARGIN = float(os.getenv("EMBEDDING_MIN_MARGIN", "0.02"))
+# A different model needs its own development calibration. Environment overrides win.
+PROFILE = SETTINGS if SETTINGS.get("model") == MODEL else {}
+MIN_SCORE = float(os.getenv("EMBEDDING_MIN_SCORE", PROFILE.get("minimum_score", 0.70)))
+MIN_MARGIN = float(os.getenv("EMBEDDING_MIN_MARGIN", PROFILE.get("minimum_margin", 0.02)))
 
 _WORDS = {"<driver>": "the driver", "<team>": "the team", "<circuit>": "the circuit",
           "<gp>": "Grand Prix", "<year>": "2000", "<range>": "between 2000 and 2005",
@@ -36,10 +39,13 @@ class EmbeddingClassifier:
         if encode is None:
             from fastembed import TextEmbedding
 
-            model = TextEmbedding(MODEL)
+            model = TextEmbedding(MODEL, cache_dir=os.getenv(
+                "FASTEMBED_CACHE_PATH", str(DATA.parent / ".cache" / "fastembed")))
             encode = lambda texts: np.array(list(model.embed(texts)))
         self._encode = encode
         examples = json.loads((DATA / "intent_examples.json").read_text(encoding="utf-8"))["examples"]
+        if set(examples) != set(LABELS):
+            raise ValueError("Embedding examples must use the current shared intent labels")
         self._labels = [label for label, texts in examples.items() for _ in texts]
         self._matrix = self._unit([to_words(t) for texts in examples.values() for t in texts])
 
@@ -61,11 +67,13 @@ class EmbeddingClassifier:
             return Decision(intent, status, "embedding", reason,
                             [{"intent": i, "score": round(s, 4)} for i, s in scores[:3]])
 
+        if metadata_request(extraction):
+            return decide("out_of_scope", "gate", "metadata browsing is not supported")
         if OUT_OF_SCOPE_CUES.search(t):
             return decide("out_of_scope", "gate", "unsupported-topic cue")
         # A follow-up that names no new intent keeps the cached one; similarity on
         # "and in 2020" would be noise. "Names an intent" is judged by the rules.
-        if cached_intent and is_elliptical(t) and not rules.match(t):
+        if cached_intent in LABELS and is_elliptical(t) and not rules.match(t):
             return decide(cached_intent, "follow_up", "no new intent: keeping the cached one")
         if outside_f1(extraction) and not is_elliptical(t):
             return decide("out_of_scope", "gate", "no Formula 1 entity or wording")
