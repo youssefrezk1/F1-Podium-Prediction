@@ -3,6 +3,7 @@ import json
 import math
 import os
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from numbers import Real
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -163,7 +164,8 @@ def graph_facts(graph, record):
     return facts
 
 
-def explain_prediction(model, values, driver, race, model_id, graph=None, chat=providers.chat):
+def explain_prediction(model, values, driver, race, model_id, graph=None, chat=providers.chat,
+                       write_log=None, session_id=None):
     result = model.score(values)
     record = model.find_record(driver, race, values["year"])
     try:
@@ -184,16 +186,43 @@ def explain_prediction(model, values, driver, race, model_id, graph=None, chat=p
         "Distinguish global importance from this row. Earlier races are historical context only. "
         "If a direction or graph evidence is absent, do not invent it.")},
         {"role": "user", "content": json.dumps(context, allow_nan=False)}]
+    call = {"model": model_id, "latency_s": None, "input_tokens": None, "output_tokens": None}
     try:
-        explanation = chat(model_id, messages)["text"]
+        generated = chat(model_id, messages)
+        explanation = generated["text"]
+        call.update({k: generated.get(k) for k in ("latency_s", "input_tokens", "output_tokens")})
         error = False
-    except providers.ApiError:
+    except providers.ApiError as failure:
+        usage = getattr(failure, "usage", None) or {}
+        call.update(input_tokens=usage.get("prompt_tokens"), output_tokens=usage.get("completion_tokens"))
         def effect(items):
             return ", ".join(f"{k.replace('_', ' ')} ({100*v:+.1f} percentage points)" for k, v in items) or "none"
         explanation = (f"From a baseline of {result['base_probability']:.1%}, the model estimates "
                        f"a {result['probability']:.1%} podium chance. Strongest upward contributions: "
                        f"{effect(up)}. Strongest downward contributions: {effect(down)}.")
         error = True
+    if write_log is not None:
+        templates = (PRE_DRIVER_CIRCUIT, PRE_DRIVER_RECENT) if facts else ()
+        slots = {} if record is None else {"driver_id": int(record.driverId),
+                                           "circuit_id": int(record.circuitId),
+                                           "before_date": str(record.date)[:10]}
+        entry = {
+            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "session_id": session_id, "status": "prediction_explanation",
+            "message": f"Predict button: {driver or 'unnamed driver'}, {race or 'unnamed race'}",
+            "intent": "podium_prediction",
+            "entities": {"driver": driver, "race": race, "season": values.get("year")},
+            "template_id": [t.id for t in templates], "cypher": [t.cypher.strip() for t in templates],
+            "params": [t.params(slots) for t in templates], "rows": facts,
+            "features": values, "prediction": {k: result[k] for k in
+                                                ("probability", "threshold", "predicted_podium")},
+            "models": [{**call, "prompt": messages, "answer": explanation,
+                        "error": "API connection error" if error else None, "used_fallback": error}],
+        }
+        try:
+            write_log(entry)
+        except OSError:
+            pass  # a log that cannot be written must not hide the prediction
     return dict(**result, actual_finish=None if record is None else f"P{int(record.positionOrder)}",
                 explanation=explanation, explanation_model=model_id, explanation_error=error,
                 graph_facts=facts, graph_context_available=bool(facts))

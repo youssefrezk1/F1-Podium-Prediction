@@ -1,6 +1,6 @@
 # Team handoff: Parts 1–3 and remaining work
 
-Updated 1 December 2026. Assignment deadline: 10 December 2026, 23:59.
+Updated 10 December 2026. Assignment deadline: 10 December 2026, 23:59.
 This is the single active reference for status, implementation, integration and
 remaining work. [README](../README.md) is the setup/run entry point. The assignment
 PDF is authoritative; the external Sections 1–3 checklist is a review aid.
@@ -23,20 +23,18 @@ finished.** MS1, MS2 and graph schema/data were not changed by these reviews.
 
 ## Current status
 
-| Area | Ready now | Still outstanding |
-|---|---|---|
-| Part 1 | Ten shared labels, rule and embedding classifiers, entities, clarification, session behavior | Final question/label review and UI cache demonstration |
-| Part 2 | 49 chat templates, three pre-race templates, parameters/filters, no-data handling, trace payload | UI rendering and final integrated QA |
-| Part 3 | Grounded prompts, zero-/few-shot, three selected models, fallback, logs, comparison runner | Rated post-fix live comparison, manual ratings and report |
-| Part 4 | Prediction routing/prefill and earlier graph-fact queries | Saved-model execution, feature form/computation, live SHAP/LIME and explanation |
-| Part 5 | PipelineResult/to_dict backend boundary | Streamlit chat/prediction views and integration |
-| Part 6 | Baselines, raw outputs, draft questions and reusable evaluation tools | Final evaluation, measured improvement and submission/report assembly |
+| Area | Status on 10 December |
+|---|---|
+| Parts 1–3 | Implemented: ten intent labels, graph retrieval templates, grounded answers with three models |
+| Part 4 | Saved Milestone 1 model (`podium.zip`), feature form and SHAP explanations |
+| Part 5 | Streamlit chat and prediction views in `../app.py` |
+| Part 6 | Final test sets, human ratings and the Section 6 report are in the repository |
 
-**Verification:** 540 tests passed: 157 in tests/part1, 320 in tests/part2 and 63 in
-tests/part3. Neo4j checks are read-only; provider tests simulate HTTP and do not
-spend model quota. Backend QA passed 48 cases / 52 turns, including 45 query-fact
-turns. These checks do not prove perfect classification, every possible query's
-correctness, LLM faithfulness, UI behavior or prediction-model execution.
+**Final backend QA (10 December):** 30/30 cases and 46/46 turns passed with the rules
+classifier ([results](../eval/results/final_test_set_2026_12_10)). It did not evaluate
+an LLM, the UI or the prediction model.
+
+The sections below record the 1 and 9 December reviews.
 
 ## Part 1: understanding and session memory
 
@@ -498,10 +496,9 @@ four were checked against the graph on 9 December and are correct); expected num
 A scan of `src/` found no driver, team, circuit or race name and no entity id in the code
 (one example name, "Norris", appears in a comment).
 
-**Repository problem to fix before submission.** The root `.gitignore` contains `data`, which
-also hides `graph-rag/data/` (aliases, gazetteer, issue statuses, intent examples, embedding
-settings). A fresh clone then has no lookup files and chat fails. Change the rule to `/data`
-and commit the six JSON files.
+**Repository problem found on 9 December, since fixed.** The root `.gitignore` contained `data`, which
+also hid `graph-rag/data/` (aliases, gazetteer, issue statuses, intent examples, embedding
+settings). The rule is now `/data` and the six JSON files are committed.
 
 **Rerun the review** (new folder each time; existing results are never overwritten):
 
@@ -514,6 +511,8 @@ Questions are in `eval/retrieval_probes.json`. Do not edit the saved `_before` a
 folders.
 
 ## Remaining work: Parts 4–6
+
+*Historical list from 1 December. See [Current status](#current-status).*
 
 **Parts 4 and 5 can start/continue now. They do not need to wait for report assembly.**
 Agree actual ownership within the team; the assignment's owner table and the team's

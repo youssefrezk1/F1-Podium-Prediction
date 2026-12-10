@@ -28,49 +28,42 @@ code{font-family:Consolas,monospace;font-size:8.6pt}
 .mx td:first-child,.mx th:first-child{text-align:left;font-weight:700}
 ul{margin:.02in 0 .08in .2in;padding:0}
 li{margin-bottom:.035in}
-.tight table{font-size:8.9pt}
+.tight table{font-size:8.8pt}
+
+.p1{font-size:10.2pt}.p1 table{font-size:9pt}.p1 td{padding:4px 6px}.p1 .box{min-height:50px}
+.p2 .mx td,.p2 .mx th{padding:4.2px 4px;font-size:9pt}.p2{font-size:10.4pt}
+.p3{font-size:10.3pt}.p3 table{font-size:9pt}.p3 td{padding:3.6px 6px}
+.p4{font-size:10.3pt}.p4 table{font-size:9pt}.p4 td{padding:3.6px 6px}
+.p6{font-size:10.6pt;line-height:1.37}.p6 li{margin-bottom:.07in}.p6 h2{margin-top:.2in}
 </style></head><body>
 
 <!-- PAGE 1 -->
-<section class="page">
+<section class="page p1">
 <div class="hdr"><span>ACL&nbsp;&nbsp;/&nbsp;&nbsp;MILESTONE 3</span><span>EXPERIMENTS AND RESULTS</span></div>
 <h1>Formula 1 assistant evaluation</h1>
-<p>The assistant answers historical Formula 1 questions from a Neo4j graph and estimates podium probability from pre-race inputs. The rules classifier, graph templates, two-model chat, saved-model inference and the Streamlit prediction view are implemented. This report covers the supported question types, intent classification, the three-model comparison with reviewer ratings, prediction fidelity, errors and improvements, and remaining limitations.</p>
+<p>The assistant answers questions about Formula 1 history using a Neo4j knowledge graph, and estimates whether a driver will finish on the podium from what is known before the race. The graph and the saved model supply the facts; the language model only turns them into sentences.</p>
 <h2>Architecture</h2>
 <div class="arch">
- <div class="box">User question + session</div><div class="ar">&#8594;</div>
- <div class="box">Normalize names, extract and classify</div><div class="ar">&#8594;</div>
- <div class="box">Select template and bind slots</div><div class="ar">&#8594;</div>
+ <div class="box">User question</div><div class="ar">&#8594;</div>
+ <div class="box">Preprocessing: intent and entities</div><div class="ar">&#8594;</div>
+ <div class="box">Choose a query and fill in its values</div><div class="ar">&#8594;</div>
  <div class="box">Shared Neo4j graph</div>
  <div class="down">&#8595;</div>
  <div></div><div></div>
- <div class="box">Chat UI, trace and session log</div><div class="ar">&#8592;</div>
+ <div class="box">Chat screen with retrieval trace</div><div class="ar">&#8592;</div>
  <div class="box">Two grounded LLM answers</div><div class="ar">&#8592;</div>
- <div class="box">Matching rows and scope</div>
+ <div class="box">Retrieved rows</div>
  <div class="down">&#8595;</div>
  <div class="box">Prediction intent or manual form</div><div class="ar">&#8594;</div>
- <div class="box">Validate 14 inputs; MS1 impute / scale</div><div class="ar">&#8594;</div>
- <div class="box">Saved model, threshold, local SHAP</div><div class="ar">&#8594;</div>
- <div class="box">LLM explanation + prediction UI</div>
+ <div class="box">Check the 14 inputs and prepare them</div><div class="ar">&#8594;</div>
+ <div class="box">Saved model: probability and SHAP</div><div class="ar">&#8594;</div>
+ <div class="box">Explanation on the prediction screen</div>
 </div>
-<p class="small">The prediction explanation uses a separate pre-race query against the same graph, restricted to dates before the scored event. The model scores the feature row locally. Chat clarification and refusal can return before retrieval.</p>
-<h2>Verification</h2>
-<table><tr><th style="width:24%">Check</th><th>Result and scope</th></tr>
-<tr><td>Application</td><td>A live Streamlit test resolved Norris at Miami 2024 from P3, opened the editable prediction form and rejected a rate above 1. Five held-out model scores matched the exported notebook.</td></tr>
-<tr><td>Test sets</td><td>30 final QA cases across 46 conversation turns and five prediction explanation cases. The wider regression suite has 48 QA cases. The classifier comparison uses 74 questions and the qualitative review uses 40.</td></tr>
-<tr><td>Shared evidence</td><td>The Neo4j graph is queried read-only. Graph facts and local SHAP evidence were frozen before identical inputs were sent to the three models.</td></tr>
-</table>
-<p class="note">Evidence: assignment §6; app.py; acl_ms3/pipeline.py, podium.py and retrieval/pre_race.py.</p>
-<div class="ftr"><span>Part-4-Tests</span><b>01 / 07</b></div>
-</section>
-
-<!-- PAGE 2 -->
-<section class="page">
-<div class="hdr"><span>ACL&nbsp;&nbsp;/&nbsp;&nbsp;MILESTONE 3</span><span>EXPERIMENTS AND RESULTS</span></div>
-<h1>Supported question families</h1>
-<p>Each row shows the information a question family needs, a sample question, and the kind of output its matching template provides.</p>
+<p class="small">Questions and predictions use the same graph. For a prediction, only races held before the one being predicted are retrieved. The assistant can also stop early to ask which driver is meant, or to say that it cannot answer a question.</p>
+<h2>Question types and examples</h2>
+<p>Each row shows a question type, the entities it needs, an example question and the result of the matching query.</p>
 <table>
-<tr><th style="width:17%">Family</th><th style="width:20%">Information needed</th><th style="width:28%">Example question</th><th>Observed system result</th></tr>
+<tr><th style="width:17%">Question type</th><th style="width:20%">Entities needed</th><th style="width:28%">Example question</th><th>Result</th></tr>
 <tr><td>Driver performance</td><td>Driver; optional season</td><td>Ricciardo's points in 2018?</td><td>170 Grand Prix points.</td></tr>
 <tr><td>Constructor performance</td><td>Constructor; optional season</td><td>Renault's points in 2018?</td><td>122 points across 42 car entries.</td></tr>
 <tr><td>Head to head</td><td>Two drivers; team for teammate comparison</td><td>Who finished ahead more often at Red Bull: Vettel or Webber?</td><td>Vettel 67, Webber 27 across 94 shared races.</td></tr>
@@ -78,19 +71,19 @@ li{margin-bottom:.035in}
 <tr><td>Qualifying / grid</td><td>Race and year; optional driver</td><td>Show qualifying order at the 2022 Dutch GP.</td><td>Verstappen qualified P1 and started P1.</td></tr>
 <tr><td>Pit stops</td><td>Race and year; optional driver</td><td>Quickest stop at Bahrain in 2022?</td><td>Sergio Pérez, lap 33, 24.173 seconds.</td></tr>
 <tr><td>Season overview</td><td>Season; two seasons for comparisons</td><td>Show the 2017 calendar.</td><td>20 races; round 1 was the Australian GP on 26 March.</td></tr>
-<tr><td>Recorded issues</td><td>Driver or constructor; optional season/race</td><td>Which retirement reasons were recorded for Sainz in 2022?</td><td>Six recorded entries, all with outcome R: Accident, Collision, Collision damage, Hydraulics, Power Unit and Spun off. These are recorded graph labels, not confirmed causes.</td></tr>
-<tr><td>Podium prediction</td><td>Driver, race/year, starting grid</td><td>Predict Norris at Miami 2024 from P3.</td><td>Prediction route resolves and pre-fills the inputs; the user submits the prediction form.</td></tr>
-<tr><td>Out of scope</td><td>No required slot</td><td>Who supplies McLaren's engine?</td><td>Refused before a graph query or model call.</td></tr>
+<tr><td>Recorded issues</td><td>Driver or constructor; optional season/race</td><td>Which retirement reasons were recorded for Sainz in 2022?</td><td>Six recorded entries, all with outcome R: Accident, Collision, Collision damage, Hydraulics, Power Unit and Spun off. These are the reasons as recorded, not confirmed causes.</td></tr>
+<tr><td>Podium prediction</td><td>Driver, race/year, starting grid</td><td>Predict Norris at Miami 2024 from P3.</td><td>Opens the prediction view with the details filled in; the user presses Predict.</td></tr>
+<tr><td>Out of scope</td><td>None</td><td>Who supplies McLaren's engine?</td><td>Refused without querying the graph or calling a model.</td></tr>
 </table>
-<div class="ftr"><span>Part-4-Tests</span><b>02 / 07</b></div>
+<div class="ftr"><span>Formula 1 assistant</span><b>01 / 06</b></div>
 </section>
 
 <!-- PAGE 3 -->
-<section class="page">
+<section class="page p2">
 <div class="hdr"><span>ACL&nbsp;&nbsp;/&nbsp;&nbsp;MILESTONE 3</span><span>EXPERIMENTS AND RESULTS</span></div>
 <h1>Rule-based vs neural intent classification</h1>
-<p>Both classifiers use the same ten intent labels. The deployed default is the rule-based classifier; the embedding classifier is an alternative selected through configuration.</p>
-<h2>Results on the 74-question regression set</h2>
+<p>Both classifiers use the same ten intents. The rule-based one matches keywords and patterns. The neural one compares a message with example phrasings using the BAAI/bge-small-en-v1.5 embedding model, and asks the user to rephrase if the best match scores below 0.77 or is within 0.015 of the next one. <b>We deploy the rule-based classifier</b> because it was more accurate; the neural one can be switched on in the settings.</p>
+<h2>Results on 74 labelled questions</h2>
 <p><b>Rules: 74/74 correct (100%). Embeddings: 69/74 correct (93.2%)</b>, with one wrong label and four clarification responses. Clarifications count as not correct for this score.</p>
 <p><b>Rule-based classifier</b></p>
 <table class="mx">
@@ -121,15 +114,15 @@ li{margin-bottom:.035in}
 <tr><td>O</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td><td>10</td><td>0</td></tr>
 </table>
 <p class="note">Key: D driver performance; T constructor performance; H head to head; R race/circuit; Q qualifying/grid; P pit stops; S season overview; I recorded issues; F podium prediction; O out of scope; ? clarification. Rows are expected labels; columns are classifier outputs.</p>
-<p><b>Interpretation limit:</b> this is a known-question regression set, not independent generalization accuracy. Four recorded-issue items overlap wording used during development.</p>
-<div class="ftr"><span>Part-4-Tests</span><b>03 / 07</b></div>
+<p>These questions were known during development, so the scores do not show how well either method handles completely new wording. Four of the recorded-issue questions share wording with development examples.</p>
+<div class="ftr"><span>Formula 1 assistant</span><b>02 / 06</b></div>
 </section>
 
 <!-- PAGE 4 -->
-<section class="page">
+<section class="page p3">
 <div class="hdr"><span>ACL&nbsp;&nbsp;/&nbsp;&nbsp;MILESTONE 3</span><span>EXPERIMENTS AND RESULTS</span></div>
 <h1>Three-model comparison</h1>
-<p>Three models from different families answered the same 36 prompts with the same retrieved graph rows, once with a zero-shot prompt and once with a few-shot prompt. The few-shot prompt adds four worked examples about an invented "Example Driver"; everything else is identical. Questions 1–32 are graph questions; questions 33–36 are out-of-scope questions with no retrieved rows. All 216 calls completed. Models: Groq <code>openai/gpt-oss-120b</code>, Gemini <code>gemini-3.5-flash-lite</code>, OpenRouter <code>nvidia/nemotron-3.5-lightning:free</code>.</p>
+<p>Three models from different families answered the same 36 prompts with the same retrieved graph rows, once with a zero-shot prompt and once with a few-shot prompt. The few-shot prompt adds four worked examples about an invented "Example Driver"; everything else is identical. Questions 1–32 are graph questions and 33–36 are out-of-scope questions with no retrieved rows; with four podium explanations (page 4) they make 40 review questions, four per intent. All 216 calls completed. Models: Groq openai/gpt-oss-120b, Gemini gemini-3.5-flash-lite, OpenRouter nvidia/nemotron-3.5-lightning:free.</p>
 <h2>Generation cost</h2>
 <table>
 <tr><th>Model</th><th>Prompt</th><th class="n">Mean latency (s)</th><th class="n">Mean input tokens</th><th class="n">Mean output tokens</th></tr>
@@ -156,18 +149,16 @@ li{margin-bottom:.035in}
 </table>
 <p class="note">Passing / rated. Correct: the requested names and numbers match the graph result. Faithful: no claim beyond the retrieved rows. Fluency: 1–5. Causal flag: an unsupported claim about why something happened.</p>
 <p><b>Out-of-scope refusal (questions 33–36).</b> In the assistant these questions never reach a language model: the assistant refused all four itself (4/4 from both zero-shot raters). As a stress test, the few-shot run also sent them directly to each model with no rows. Groq (4/4) and Gemini (4/4) said the context was insufficient. OpenRouter handled 3/4: asked "Who supplies the engine used by McLaren?", it answered about the invented "Example Driver" from the worked examples.</p>
-<p><b>Agreement between the two zero-shot raters.</b> Correct 105/107 (98%), faithful 105/108 (97%), fluency identical on 80/112 and within one point on 111/112, causal flags on graph questions 92/95. Almost every answer was correct, so agreement by chance is already high; we therefore report raw agreement instead of Cohen's kappa.</p>
 <p><b>Reading the results.</b> Correctness and faithfulness are near the ceiling for all three models with both prompts: the retrieval supplies the facts and the prompt keeps the models close to them. The models differ mainly in fluency. With the zero-shot prompt, both raters gave Groq the highest fluency and OpenRouter the lowest. With the few-shot prompt, fluency was lower for all three models, most for Gemini (from 4.84 and 4.94 to 4.09), whose answers often added facts that were not asked for.</p>
-<p><b>Limits of this comparison.</b> The zero-shot answers were rated by two raters independently; the few-shot answers by one rater. Because each prompt style was rated by different people, part of a difference between the styles can come from the raters rather than the prompt.</p>
-<div class="ftr"><span>Part-4-Tests</span><b>04 / 07</b></div>
+<div class="ftr"><span>Formula 1 assistant</span><b>03 / 06</b></div>
 </section>
 
 <!-- PAGE 5 -->
-<section class="page">
+<section class="page p4">
 <div class="hdr"><span>ACL&nbsp;&nbsp;/&nbsp;&nbsp;MILESTONE 3</span><span>EXPERIMENTS AND RESULTS</span></div>
 <h1>Podium prediction and fidelity</h1>
-<p>The packaged MS1 neural network takes 14 pre-race features. The live path uses saved median and scaling statistics, the validation-selected threshold of 0.36, and probability-space permutation SHAP with the MS1 training background. Local contributions plus the baseline reconstruct the scored probability. The actual finishing position is shown for reference only.</p>
-<h2>Five held-out driver/race explanations</h2>
+<p>The app loads the saved Milestone 1 neural network with its preparation steps and does not retrain it. It takes 14 pre-race features and uses the threshold of 0.36 chosen in Milestone 1. SHAP is computed live for each prediction, and the contributions plus the baseline add up to the probability. The real finishing position is shown only for reference.</p>
+<h2>Five driver-and-race explanation cases</h2>
 <table>
 <tr><th>Driver and race</th><th class="n">Chance</th><th>Class</th><th>Actual</th><th>Largest upward / downward feature¹</th></tr>
 <tr><td>Sergio Pérez, Australian 2024</td><td class="n">40.1%</td><td>Podium</td><td>P5</td><td>Team podium rate +8.9; Season −8.9</td></tr>
@@ -176,9 +167,9 @@ li{margin-bottom:.035in}
 <tr><td>Fernando Alonso, Singapore 2022</td><td class="n">4.3%</td><td>No podium</td><td>P18</td><td>Prior appearances +4.3; Season −10.1</td></tr>
 <tr><td>Lewis Hamilton, Miami 2022</td><td class="n">17.3%</td><td>No podium</td><td>P6</td><td>Prior appearances +7.0; Season −10.9</td></tr>
 </table>
-<p class="note">¹ Percentage points. Each score matched its Kaggle reference (relative tolerance 10⁻⁵, absolute tolerance 10⁻⁶). Cases were sampled by predicted class. This sample checks integration and cannot estimate population accuracy or calibration.</p>
+<p class="note">¹ Percentage points. All five probabilities match those from the Milestone 1 notebook. Five cases are too few to measure accuracy.</p>
 <h2>Does the explanation describe this prediction?</h2>
-<p>For each held-out entry we scored the row once, checked it against the notebook probability and kept its signed local contributions. Each model received the same evidence for that entry, including earlier races retrieved from the graph. The actual finish was withheld from the explanation prompt. The first four cases are on the review sheet; Hamilton at Miami 2022 is supplementary. The same prediction prompt and evidence were run twice: the first run is on the zero-shot sheet, the second on the few-shot sheet. Fidelity: the explanation names the leading local contributions with the correct direction and approximate size.</p>
+<p>Each model received the same information for a case: the features, the SHAP contributions and earlier races from the graph, but not the actual finish. The first four cases were rated; Hamilton at Miami 2022 is an extra case. The explanations were generated twice, once for the zero-shot review sheet and once for the few-shot one. An explanation has fidelity if it names the strongest contributions with the right direction and approximate size.</p>
 <table>
 <tr><th>Model</th><th>Rater (run)</th><th class="n">Correct</th><th class="n">Fidelity</th><th class="n">Causal flags</th></tr>
 <tr><td>Groq</td><td>Mohamed Elnaggar (first)</td><td class="n">4/4</td><td class="n">4/4</td><td class="n">0/4</td></tr>
@@ -194,19 +185,19 @@ li{margin-bottom:.035in}
 <p>Fidelity was 34/36 across the three ratings: the models named the strongest upward and downward features with the correct signs in almost every case. The two explanations rated 0 were Gemini on Pérez, Australia 2024 (first run), which gives global importances as "mean absolute SHAP of 8.80" instead of 0.088 (8.8 percentage points), and Groq on Hamilton, Australia 2024 (second run), which explains the negative year effect as "the 2024 season is newer", a reason the evidence does not give.</p>
 <p>The raters disagreed on causal language in the prediction answers: Hamza Almosalamy flagged all twelve, Mohamed Elnaggar none. Both are reported as given. The prompt asks the model to describe what the model relies on, never causation, and wording such as "pushing the estimate down" sits between describing model behaviour and implying a cause.</p>
 <p>Answers also changed between the two runs. Groq's second explanation for Alonso called grid 5 a "front-row start" and gave a net change of about 7.5 points, although the estimate fell 10.4 points. One run per model is a sample, not a measure of typical quality.</p>
-<div class="ftr"><span>Part-4-Tests</span><b>05 / 07</b></div>
+<div class="ftr"><span>Formula 1 assistant</span><b>04 / 06</b></div>
 </section>
 
 <!-- PAGE 6 -->
-<section class="page tight">
+<section class="page p5 tight">
 <div class="hdr"><span>ACL&nbsp;&nbsp;/&nbsp;&nbsp;MILESTONE 3</span><span>EXPERIMENTS AND RESULTS</span></div>
 <h1>Errors and measured improvements</h1>
 <h2>Failures by stage</h2>
 <table>
 <tr><th style="width:19%">Stage</th><th>Example and consequence</th></tr>
-<tr><td>Intent</td><td>The neural classifier labelled "Which constructors have the most podium finishes in history?" as driver performance, and four known questions fell below its confidence threshold and triggered clarification (69/74; rules 74/74).</td></tr>
+<tr><td>Intent</td><td>The neural classifier labelled "Which constructors have the most podium finishes in history?" as driver performance, and four other questions scored too low and were sent back for rephrasing (69/74; rules 74/74).</td></tr>
 <tr><td>Intent (out of scope)</td><td>"What is the capital of France?" was answered with a list of French circuits, because a country name alone counted as Formula 1 evidence. 12 of 26 general-knowledge and other-sport questions were not refused.</td></tr>
-<tr><td>Entity</td><td>"Schumacher" matches several drivers, so the assistant asks which one before querying. In one QA run, the word "driver" in "the mean number of pit stops per driver" and "Name the driver who led…" was matched to the 1960s driver Paddy Driver, which sent both questions to the wrong query.</td></tr>
+<tr><td>Entity</td><td>"Schumacher" matches several drivers, so the assistant asks which one before querying. In one test run, the word "driver" in "the mean number of pit stops per driver" and "Name the driver who led…" was matched to the 1960s driver Paddy Driver, which sent both questions to the wrong query.</td></tr>
 <tr><td>Query / data coverage</td><td>"How many pit stops did Lewis Hamilton make in 2008?" returns no rows because pit-stop data starts in 2011; the assistant says so and does not call a model. Recorded-issue filters use exact labels: "Engine" counts only that label, while "Power Unit", "Turbo" and "ERS" are recorded separately.</td></tr>
 <tr><td>Model misread the rows</td><td>Sainz, Singapore 2023: the row shows qualifying 1 and grid 1, yet an earlier answer explained a grid change. Groq, Alonso prediction: called grid 5 a "front-row start" and gave a wrong net change (−7.5 instead of −10.4 points).</td></tr>
 <tr><td>Hallucination</td><td>OpenRouter, few-shot, "Who supplies the engine used by McLaren?" with no rows: answered about the invented "Example Driver". Gemini, zero-shot, 2022 Dutch GP qualifying: wrote Leclerc's Q2 time as 1:09.988 instead of 1:10.988; both raters missed this, and comparing the answer's numbers with the rows found it.</td></tr>
@@ -217,27 +208,30 @@ li{margin-bottom:.035in}
 <tr><th>Measure (same questions before and after)</th><th class="n">Before</th><th class="n">After</th></tr>
 <tr><td>Out-of-scope questions refused</td><td class="n">14/26</td><td class="n">26/26</td></tr>
 <tr><td>In-scope control questions still answered</td><td class="n">12/12</td><td class="n">12/12</td></tr>
-<tr><td>Assignment example questions answered correctly</td><td class="n">8/8</td><td class="n">8/8</td></tr>
-<tr><td>QA regression cases passed</td><td class="n">48/48</td><td class="n">48/48</td></tr>
+<tr><td>Example questions from the project description answered correctly</td><td class="n">8/8</td><td class="n">8/8</td></tr>
+<tr><td>Earlier test questions still passing</td><td class="n">48/48</td><td class="n">48/48</td></tr>
 </table>
 <p class="note">The out-of-scope questions were written after the failures were seen, so this is a regression check, not an unseen benchmark.</p>
 <h2>Improvement 2: targeted faithfulness fix</h2>
-<p>Faithfulness was the weakest metric in the first evaluation run. We selected three known Groq zero-shot failures (QA-011/1, QA-017/1 and QA-039/2), kept the model, graph rows, user message and token limit, and added an instruction that restricts coverage claims and requires a real position difference before explaining one. The original error was absent in 0/3 answers before the change and 3/3 after it. The revised answers gave Russell's ninth place, Sainz's three session times and Norris's 49 Grand Prix points without repeating the earlier mistakes; Sainz's revised answer still used awkward rank wording. This checks selected failures only and does not establish a general gain.</p>
+<p>Faithfulness was the weakest metric in the first evaluation run. We took three questions where Groq's zero-shot answer had added an unsupported claim, kept the same model, rows and length limit, and added an instruction: do not claim more coverage than the data has, and only explain a change in position if there really is one. The error appeared in all three answers before the change and in none after it, though one still worded a ranking awkwardly. This shows these three failures were fixed, not a general gain.</p>
 <h2>Improvement 3: few-shot prompting</h2>
-<p>We added four worked examples to the prompt and reran the same 36 prompts on the same rows. Gemini's changed qualifying time from the zero-shot run was copied correctly with few-shot: answers containing a number absent from the rows fell from 1/96 to 0/96. However, OpenRouter copied a worked example into a real answer, and fluency ratings were lower (page 4). The assistant therefore keeps the zero-shot prompt as its default.</p>
-<div class="ftr"><span>Part-4-Tests</span><b>06 / 07</b></div>
+<p>We added four worked examples to the prompt and reran the same 36 prompts on the same rows. The qualifying time that Gemini had changed was now copied correctly: answers containing a number absent from the rows fell from 1/96 to 0/96. However, OpenRouter copied a worked example into a real answer, and fluency ratings were lower (page 3). The assistant therefore keeps the zero-shot prompt as its default.</p>
+<h2>Improvement 4: graph drawings for list answers</h2>
+<p>Some list answers, such as the race winners of a season, showed no graph. We added a drawing query for each of these lists.</p>
+<div class="ftr"><span>Formula 1 assistant</span><b>05 / 06</b></div>
 </section>
 
 <!-- PAGE 7 -->
-<section class="page">
+<section class="page p6">
 <div class="hdr"><span>ACL&nbsp;&nbsp;/&nbsp;&nbsp;MILESTONE 3</span><span>EXPERIMENTS AND RESULTS</span></div>
 <h1>Review summary and remaining limitations</h1>
 <h2>Test sets</h2>
-<p>The December 10 final test set (<code>eval/qa_final_questions.json</code>) covers all eight graph question families. It includes 8 ambiguous-name cases, 8 follow-up cases, 7 out-of-scope cases and 7 empty-result cases. The backend passed all <b>30 cases and 46 turns</b>. The evaluator obtained the reference facts by running each designated query against live Neo4j.</p>
-<p>All <b>five driver-and-race cases</b> reproduced the saved probability, class and leading local SHAP contributions. Two predicted a podium and three predicted a non-podium.</p>
-<p>The test-set appendix (<code>Milestone_3_Test_Sets.pdf</code>) shows the returned values, 138 direct zero-shot QA replies (46 per model), and 15 archived podium explanations for the same cases. The backend pass rate measures routing and retrieval. Page 4 reports the separate qualitative comparison. The 48-case figures on page 6 refer to the earlier regression suite.</p>
+<p>The final test set has <b>30 questions in 46 conversation turns</b> across all eight graph question types, including 8 with ambiguous names, 8 follow-ups, 7 out of scope and 7 with no data. The assistant passed all of them. The correct facts were taken from the query results at test time, not typed by hand. Passing here means the right query ran and returned the right data; answer quality is rated separately.</p>
+<p>All <b>five driver-and-race cases</b> reproduced the saved probability, class and main SHAP contributions: two predicted a podium and three did not. The separate test-set file lists the questions and answers.</p>
 <h2>Qualitative review</h2>
-<p>All 40 questions of the review sheet were rated for all three models: the zero-shot answers by Mohamed Elnaggar and Hamza Almosalamy, the few-shot answers by Kareem Elkinawy. Answers were almost always correct and faithful, the models differed mainly in fluency, prediction explanations matched the local SHAP contributions in 34 of 36 ratings, and the assistant refused all four out-of-scope questions itself.</p>
+<p>Fluency was scored from 1 to 5: 1 unintelligible, 2 frequent wording problems, 3 understandable but awkward in places, 4 clear with minor issues, 5 natural, concise and easy for a fan to follow. An answer was flagged as causal if it claimed a cause the data does not support. All 40 questions were rated for all three models: the zero-shot answers by Mohamed Elnaggar and Hamza Almosalamy, the few-shot answers by Kareem Elkinawy. Answers were almost always correct and faithful, the models differed mainly in fluency, prediction explanations matched the local SHAP contributions in 34 of 36 ratings, and the assistant refused all four out-of-scope questions itself.</p>
+<p><b>Agreement between the two zero-shot raters.</b> Correct 105/107 (98%), faithful 105/108 (97%), fluency identical on 80/112 and within one point on 111/112, causal flags on graph questions 92/95. Almost every answer was correct, so agreement by chance is already high; we therefore report raw agreement instead of Cohen's kappa.</p>
+<p><b>Limits of this comparison.</b> The zero-shot answers were rated by two raters independently; the few-shot answers by one rater. Because each prompt style was rated by different people, part of a difference between the styles can come from the raters rather than the prompt.</p>
 <h2>What the review showed</h2>
 <ul>
 <li>Ratings and an automatic comparison with the rows catch different errors: the raters missed a changed qualifying time that the comparison found, while the comparison cannot judge fluency or misleading wording such as "front-row start".</li>
@@ -247,13 +241,12 @@ li{margin-bottom:.035in}
 <h2>Remaining limitations</h2>
 <ul>
 <li>Out-of-scope detection relies on word lists, so new general-knowledge wording can still get through.</li>
-<li>The test questions reuse wording from development, so accuracy on unseen questions is not measured.</li>
+<li>Many test questions reuse wording from development, so accuracy on unseen questions is not measured.</li>
 <li>The neural intent classifier is weaker than the rules (69/74 against 74/74), so the rules stay deployed.</li>
 <li>Recorded issues are result labels, not verified causes, and "Engine" and "Power Unit" are counted separately.</li>
 <li>Data coverage: pit stops from 2011, fastest laps from 2004, qualifying incomplete in older years, Grand Prix points only (no sprint points).</li>
-<li>Some list answers show the rows without a graph drawing.</li>
 <li>The few-shot answers have one rater, and each prompt style was rated by different people.</li>
 </ul>
-<div class="ftr"><span>Part-4-Tests</span><b>07 / 07</b></div>
+<div class="ftr"><span>Formula 1 assistant</span><b>06 / 06</b></div>
 </section>
 </body></html>

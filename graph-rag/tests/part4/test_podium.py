@@ -90,3 +90,18 @@ def test_invalid_grid(value):
     with pytest.raises(ValueError, match="grid"):
         validate_row({"grid": value}, {"grid": [1, 10]})
 
+
+
+def test_explanation_call_is_logged(bundle):
+    model, values, _ = bundle
+    entries = []
+
+    def chat(model_id, messages):
+        return {"text": "ok", "latency_s": 0.5, "input_tokens": 10, "output_tokens": 2}
+
+    explain_prediction(model, values, "", "", "test:model", chat=chat,
+                       write_log=entries.append, session_id="s1")
+    call = entries[0]["models"][0]
+    assert entries[0]["session_id"] == "s1" and entries[0]["intent"] == "podium_prediction"
+    assert (call["model"], call["answer"], call["latency_s"]) == ("test:model", "ok", 0.5)
+    assert (call["input_tokens"], call["output_tokens"]) == (10, 2) and call["prompt"]

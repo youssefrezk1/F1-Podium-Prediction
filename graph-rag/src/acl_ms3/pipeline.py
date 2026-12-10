@@ -2,6 +2,7 @@
 
 The contract for callers is docs/handoff.md (Integration API).
 """
+import logging
 import os
 import re
 from dataclasses import asdict, dataclass, field
@@ -507,12 +508,16 @@ class Pipeline:
 
         try:
             result.rows = self.graph.run(template.cypher, params)
-            if result.rows and template.graph_cypher:
-                result.graph = subgraph.build(self.graph.run_records(template.graph_cypher, params))
         except Exception:
             session.stale = True
             result.status, result.reply = "error", "The knowledge graph could not be queried."
             return
+        if result.rows and template.graph_cypher:
+            try:
+                result.graph = subgraph.build(self.graph.run_records(template.graph_cypher, params))
+            except Exception:
+                logging.getLogger(__name__).warning("Subgraph query failed for %s", template.id,
+                                                    exc_info=True)
         if not result.rows:
             result.status, result.reply = "no_data", NO_DATA_REPLY
             return

@@ -12,7 +12,7 @@ import html
 import re
 from dataclasses import dataclass, replace
 
-from acl_ms3 import podium
+from acl_ms3 import podium, turnlog
 from acl_ms3.llm.providers import available_models
 from acl_ms3.understanding.session import Session
 from acl_ms3.retrieval.neo4j_client import GraphClient
@@ -232,7 +232,9 @@ def pipeline_predict(values, driver, grand_prix, model_id):
         graph = live_graph()
     except RuntimeError:
         graph = None
-    return podium.explain_prediction(model, values, driver, grand_prix, model_id, graph)
+    session = st.session_state.setdefault("chat_session", Session())
+    return podium.explain_prediction(model, values, driver, grand_prix, model_id, graph,
+                                     write_log=turnlog.write, session_id=session.session_id)
 
 
 # ---------------------------------------------------------------------------
@@ -368,8 +370,12 @@ def render_trace(r: dict) -> None:
             else:
                 st.markdown("**Returned value**")
                 rows = r.get("rows") or []
-                st.code(str(r.get("scalar") if r.get("scalar") is not None else (rows[0] if rows else "No value returned")),
-                        language="text")
+                if len(rows) == 1 and len(rows[0]) == 1:
+                    st.code(str(next(iter(rows[0].values()))), language="text")
+                elif rows:
+                    st.dataframe(pd.DataFrame(rows), hide_index=True, **STRETCH)
+                else:
+                    st.caption("No value returned.")
         with tabs[2]:
             st.markdown("**Query**")
             st.code(r.get("cypher", ""), language="cypher")

@@ -6,6 +6,8 @@ _CAPTIONS = {
     "Circuit": lambda p: p.get("circuit_name", ""),
     "Race": lambda p: f"{p.get('year', '')} {p.get('name', '')}".strip(),
     "Result": lambda p: f"Result P{p.get('positionOrder', '?')}",
+    "Season": lambda p: f"{p.get('year', '')}",
+    "Status": lambda p: p.get("status", ""),
     "PitStop": lambda p: f"Stop {p.get('stop', '?')}, lap {p.get('lap', '?')}",
 }
 

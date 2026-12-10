@@ -3,6 +3,9 @@
 Every template returns named columns and ends with LIMIT. Optional filters use
 `$x IS NULL OR ...`, so every parameter is always supplied.
 """
+from dataclasses import replace
+
+from acl_ms3.retrieval import list_graphs
 from acl_ms3.retrieval.pre_race import (
     NOT_A_START, PRE_CONSTRUCTOR_RELIABILITY, PRE_DRIVER_CIRCUIT, PRE_DRIVER_RECENT, Template,
 )
@@ -1143,3 +1146,6 @@ TEMPLATES = {t.id: t for t in (
     ISSUE_EVENT, ISSUE_SUMMARY, ISSUE_EVENTS, ISSUE_COMPARISON,
     *PRE_RACE_TEMPLATES,
 )}
+
+for _id, _graph_cypher in list_graphs.BY_TEMPLATE.items():
+    TEMPLATES[_id] = replace(TEMPLATES[_id], graph_cypher=_graph_cypher)

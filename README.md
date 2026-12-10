@@ -1,5 +1,7 @@
 # Formula 1 Podium Prediction
 
+This repository holds the Milestone 1 notebook and the Milestone 3 [Graph-RAG assistant](graph-rag/README.md) and [dashboard](#milestone-3-dashboard).
+
 A machine-learning project that predicts whether an F1 driver will finish on the podium using information available **after qualifying and before the Grand Prix starts**. The project combines relational data auditing, cleaning, exploratory analysis, feature engineering, statistical models, a TensorFlow neural network, and model explanations in one Jupyter notebook.
 
 The main implementation is [`acl-ms1.ipynb`](acl-ms1.ipynb). The notebook includes the reasoning, intermediate tables, plots, validation assertions, experiments, and inference demonstrations needed to understand the pipeline.
@@ -28,15 +30,16 @@ The target follows the dataset's recorded final classification. The task does no
 ```text
 ACL_Project/
 ├── acl-ms1.ipynb     # Main analysis, cleaning, experiments, models, inference, and XAI
+├── app.py           # Milestone 3 Streamlit dashboard
+├── graph-rag/       # Milestone 3 Graph-RAG backend, tests and evaluation
+├── podium.zip       # Exported podium model loaded by the dashboard
+├── *.pdf            # Milestone reports, test sets and qualitative reviews
 ├── README.md        # Project documentation
 ├── pyproject.toml   # Python requirements and project dependencies
 ├── uv.lock          # Dependency lockfile
 ├── .python-version  # Python 3.12 selection
-├── main.py          # Starter script; not the training entry point
 └── data/            # Local dataset CSVs; excluded from version control
 ```
-
-`tmp/` is also excluded from version control and is used for temporary working files. Running `main.py` does not execute the ML pipeline; open the notebook instead.
 
 ## Dataset
 
@@ -343,12 +346,19 @@ The notebook checks that SHAP contributions reconstruct the predicted probabilit
 - **Probabilities:** estimates are not demonstrated to be calibrated, and independent binary predictions do not enforce three podium finishers per race.
 - **Execution:** neural-network outcomes can vary with software versions and hardware despite fixed seeds. Saved outputs may come from an earlier session.
 
-The notebook includes the analysis and figures needed for a milestone report. A separately exported PDF report is not currently included in the repository.
+The notebook includes the analysis and figures needed for a milestone report. The exported reports are [Milestone 1](ACL_Milestone1_Report.pdf) and [Milestone 3, Section 6](Milestone_3_Section_6_Report_final.pdf).
 
 ## Milestone 3 dashboard
 
-The Part 5 Streamlit interface scaffold is in `app.py`. The knowledge graph, language models, saved podium model, and explanation pipeline are intentionally not connected yet. Run it from the repository root in the shared environment:
+The Streamlit app in `app.py` is connected to the Neo4j knowledge graph, the language models and the saved podium model. It has two views:
+
+- **Chat:** grounded answers from the graph, with two models side by side, clarification choices, remembered entities for follow-ups, and a retrieval trace (intent, entities, subgraph, Cypher and raw rows).
+- **Podium prediction:** pre-filled or manual pre-race features, the podium probability and class, the actual finish when known, a SHAP contribution chart and a plain-language explanation.
+
+Run it from the repository root in the shared environment:
 
 ```bash
 uv run streamlit run app.py
 ```
+
+Chat needs the team's Neo4j database and model keys in `graph-rag/.env`; see [the Graph-RAG README](graph-rag/README.md).
