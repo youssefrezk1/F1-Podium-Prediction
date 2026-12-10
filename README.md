@@ -28,7 +28,7 @@ The target follows the dataset's recorded final classification. The task does no
 ## Repository structure
 
 ```text
-ACL_Project/
+ACL_Milestone_3/
 ├── acl-ms1.ipynb     # Main analysis, cleaning, experiments, models, inference, and XAI
 ├── app.py           # Milestone 3 Streamlit dashboard
 ├── graph-rag/       # Milestone 3 Graph-RAG backend, tests and evaluation

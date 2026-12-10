@@ -30,11 +30,11 @@ purposes and preserved evidence. The final
 ## Run and verify
 
 ```bash
-.venv/bin/python -B -m pytest -q
+uv run --all-packages --with pytest python -B -m pytest -q graph-rag/tests
 ```
 
 Tests are grouped under tests/part1 to part4. Graph checks are read-only; model tests simulate HTTP and do not spend quota.
-To check just one part, append its tests/partN folder to the command.
+Run it from the repository root. To check just one part, end the command with graph-rag/tests/partN.
 
 CLI demonstration (uses live providers if configured):
 
