@@ -91,7 +91,7 @@ to run a review/test. MS1/MS2 are not copied into this project or edited.
 | scripts/ | Setup, demo, export, evaluation and report-rendering tools |
 | tests/part1 to part4 | Maintained regressions grouped by part |
 | eval/ | Question and conversation sets, including the final test set, and saved results |
-| docs/ | Team handoff, review sheets, report source; old documents are archived |
+| docs/ | Team handoff, review sheets, filled-in reviews, report source |
 
 No additional script/data merging was justified: these files have distinct consumers.
 [File purposes and commands](docs/handoff.md#files-and-commands).

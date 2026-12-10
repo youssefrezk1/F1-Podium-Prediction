@@ -389,7 +389,6 @@ Paths below are under eval/results/ unless explicitly beginning docs/.
 | Current backend QA | part2_review_2026_12_01/ |
 | Pre-fix prompt/evidence index and first-fix verification | checkpoint_2026_12_01_96e6d9c/, part3_review_fixes_2026_12_01/ |
 | Seventeen intermediate/superseded runs, 145 files | archive/superseded_development_runs_2026_12_01.zip |
-| Original Part 1/2/3 notes/tests and consolidation sources | docs/archive/part1_notes_before_review_2026_12_01.zip, part2_notes_before_review_2026_12_01.zip, part3_notes_before_review_2026_12_01.zip, handoff_sources_2026_12_01.zip |
 | Retrieval review before / after the out-of-scope fix (26 probes, 12 controls, 8 assignment examples, 52-query audit) | retrieval_review_2026_12_09_before/, retrieval_review_2026_12_09_after/ |
 | Backend QA before / after the fix, and classifier regression after it | qa_2026_12_09_before_fix/, qa_2026_12_09_after_fix/, classifier_2026_12_09_after_fix/ |
 
