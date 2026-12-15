@@ -1,6 +1,16 @@
 # Formula 1 Podium Prediction
 
-This repository holds the Milestone 1 notebook and the Milestone 3 [Graph-RAG assistant](graph-rag/README.md) and [dashboard](#milestone-3-dashboard).
+This repository brings the project's three milestones together in one place:
+
+| Milestone | What it adds | Where |
+|---|---|---|
+| 1 · Podium prediction | Data cleaning, feature engineering, logistic regression, random forest and TensorFlow models, SHAP/LIME explanations | [`acl-ms1.ipynb`](acl-ms1.ipynb) |
+| 2 · Knowledge graph | Neo4j graph of drivers, constructors, circuits, races, results, qualifying and pit stops | [`knowledge-graph/`](knowledge-graph/README.md) |
+| 3 · Graph-RAG assistant | Question answering over the Milestone 2 graph, plus a Streamlit dashboard that runs the Milestone 1 model | [`graph-rag/`](graph-rag/README.md), [dashboard](#milestone-3-dashboard) |
+
+The git history of Milestones 1 and 3 is preserved. The `ms1-*` branches hold the original Milestone 1 branches, and the tags `ms1-final`, `ms3-final` and `ms2-added` mark where each milestone ends.
+
+**Team:** Hamza Almosalamy, Kareem Elkinawy, Mohammed Elnaggar, Youssef Rezk.
 
 A machine-learning project that predicts whether an F1 driver will finish on the podium using information available **after qualifying and before the Grand Prix starts**. The project combines relational data auditing, cleaning, exploratory analysis, feature engineering, statistical models, a TensorFlow neural network, and model explanations in one Jupyter notebook.
 
@@ -28,8 +38,9 @@ The target follows the dataset's recorded final classification. The task does no
 ## Repository structure
 
 ```text
-ACL_Milestone_3/
-├── acl-ms1.ipynb     # Main analysis, cleaning, experiments, models, inference, and XAI
+F1-Podium-Prediction/
+├── acl-ms1.ipynb     # Milestone 1: analysis, cleaning, experiments, models, inference, and XAI
+├── knowledge-graph/ # Milestone 2: Neo4j knowledge-graph builder, data and example queries
 ├── app.py           # Milestone 3 Streamlit dashboard
 ├── graph-rag/       # Milestone 3 Graph-RAG backend, tests and evaluation
 ├── podium.zip       # Exported podium model loaded by the dashboard
