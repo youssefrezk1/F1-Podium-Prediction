@@ -67,16 +67,16 @@ The target follows the dataset's recorded final classification. The task does no
 ```text
 F1-Podium-Prediction/
 ├── acl-ms1.ipynb     # Milestone 1: analysis, cleaning, experiments, models, inference, and XAI
-├── knowledge-graph/ # Milestone 2: Neo4j knowledge-graph builder, data and example queries
-├── app.py           # Milestone 3 Streamlit dashboard
-├── graph-rag/       # Milestone 3 Graph-RAG backend, tests and evaluation
-├── podium.zip       # Exported podium model loaded by the dashboard
-├── reports/         # Milestone reports and test-set PDFs
-├── README.md        # Project documentation
-├── pyproject.toml   # Python requirements and project dependencies
-├── uv.lock          # Dependency lockfile
-├── .python-version  # Python 3.12 selection
-└── data/            # Local dataset CSVs; excluded from version control
+├── knowledge-graph/  # Milestone 2: Neo4j knowledge-graph builder, data and example queries
+├── app.py            # Milestone 3 Streamlit dashboard
+├── graph-rag/        # Milestone 3 Graph-RAG backend, tests and evaluation
+├── podium.zip        # Exported podium model loaded by the dashboard
+├── reports/          # Milestone reports and test-set PDFs
+├── README.md         # Project documentation
+├── pyproject.toml    # Python requirements and project dependencies
+├── uv.lock           # Dependency lockfile
+├── .python-version   # Python 3.12 selection
+└── data/             # Local dataset CSVs; excluded from version control
 ```
 
 ## Dataset
