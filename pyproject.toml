@@ -1,7 +1,7 @@
 [project]
 name = "acl-project"
 version = "0.1.0"
-description = "Add your description here"
+description = "F1 podium prediction, knowledge graph and Graph-RAG assistant"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

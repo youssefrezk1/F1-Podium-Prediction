@@ -10,7 +10,7 @@ repository root, run `uv run streamlit run app.py`.
 
 [Team handoff](docs/handoff.md) describes the backend, the integration API, file
 purposes and preserved evidence. The final
-[Section 6 report](../Milestone_3_Section_6_Report_final.pdf) is at the repository root.
+[Section 6 report](../reports/Milestone_3_Section_6_Report_final.pdf) is in the `reports/` folder.
 
 ## Setup
 
@@ -120,7 +120,7 @@ evaluation-time visibility change.
 
 [Final questions](eval/qa_final_questions.json) contains 30 QA cases covering all eight graph question families, with ambiguous names, follow-ups, refusals and empty results, plus five named podium explanation cases. The QA evaluator uses live Neo4j reference rows and starts a fresh session for each case. The older 48-case regression set is available through `--questions graph-rag/eval/qa_questions.json`.
 
-[Open the test-set PDF](../Milestone_3_Test_Sets.pdf) or [inspect the saved results](eval/results/final_test_set_2026_12_10). To reproduce from the repository root in PowerShell, choose a new output directory:
+[Open the test-set PDF](../reports/Milestone_3_Test_Sets.pdf) or [inspect the saved results](eval/results/final_test_set_2026_12_10). To reproduce from the repository root in PowerShell, choose a new output directory:
 
 ```powershell
 $runDir = "graph-rag/eval/results/final_test_set_rerun"

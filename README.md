@@ -12,6 +12,33 @@ The git history of Milestones 1 and 3 is preserved. `main` holds the finished pr
 
 **Team:** Hamza Almosalamy, Kareem Elkinawy, Mohammed Elnaggar, Youssef Rezk.
 
+## Quick start
+
+Install the shared environment once, from the repository root (Python 3.12 and [uv](https://docs.astral.sh/uv/)):
+
+```bash
+uv sync --locked --all-packages --python 3.12
+```
+
+1. **Build the knowledge graph** (once per Neo4j database). Copy `knowledge-graph/config.example.txt` to `knowledge-graph/config.txt`, fill in your Neo4j details, then run:
+
+   ```bash
+   cd knowledge-graph && uv run python Create_kg.py
+   ```
+
+2. **Configure the assistant.** Copy `graph-rag/.env.example` to `graph-rag/.env` and add your Neo4j connection and model API keys.
+3. **Run the dashboard** from the repository root:
+
+   ```bash
+   uv run streamlit run app.py
+   ```
+
+4. **Explore the model.** Open [`acl-ms1.ipynb`](acl-ms1.ipynb); [Setup and execution](#setup-and-execution) explains how to get the Kaggle CSV files.
+
+Never commit `config.txt` or `.env`; both are git-ignored.
+
+## Milestone 1 · Podium prediction model
+
 A machine-learning project that predicts whether an F1 driver will finish on the podium using information available **after qualifying and before the Grand Prix starts**. The project combines relational data auditing, cleaning, exploratory analysis, feature engineering, statistical models, a TensorFlow neural network, and model explanations in one Jupyter notebook.
 
 The main implementation is [`acl-ms1.ipynb`](acl-ms1.ipynb). The notebook includes the reasoning, intermediate tables, plots, validation assertions, experiments, and inference demonstrations needed to understand the pipeline.
@@ -44,7 +71,7 @@ F1-Podium-Prediction/
 ├── app.py           # Milestone 3 Streamlit dashboard
 ├── graph-rag/       # Milestone 3 Graph-RAG backend, tests and evaluation
 ├── podium.zip       # Exported podium model loaded by the dashboard
-├── *.pdf            # Milestone reports, test sets and qualitative reviews
+├── reports/         # Milestone reports and test-set PDFs
 ├── README.md        # Project documentation
 ├── pyproject.toml   # Python requirements and project dependencies
 ├── uv.lock          # Dependency lockfile
@@ -357,7 +384,7 @@ The notebook checks that SHAP contributions reconstruct the predicted probabilit
 - **Probabilities:** estimates are not demonstrated to be calibrated, and independent binary predictions do not enforce three podium finishers per race.
 - **Execution:** neural-network outcomes can vary with software versions and hardware despite fixed seeds. Saved outputs may come from an earlier session.
 
-The notebook includes the analysis and figures needed for a milestone report. The exported reports are [Milestone 1](ACL_Milestone1_Report.pdf) and [Milestone 3, Section 6](Milestone_3_Section_6_Report_final.pdf).
+The notebook includes the analysis and figures needed for a milestone report. The exported reports are [Milestone 1](reports/ACL_Milestone1_Report.pdf) and [Milestone 3, Section 6](reports/Milestone_3_Section_6_Report_final.pdf).
 
 ## Milestone 3 dashboard
 
