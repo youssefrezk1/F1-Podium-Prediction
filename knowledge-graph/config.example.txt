@@ -1,0 +1,4 @@
+URI=neo4j+s://<your-instance-id>.databases.neo4j.io
+USERNAME=neo4j
+PASSWORD=<your-password>
+DATABASE=neo4j
