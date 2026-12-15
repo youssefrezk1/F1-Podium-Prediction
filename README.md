@@ -8,7 +8,7 @@ This repository brings the project's three milestones together in one place:
 | 2 · Knowledge graph | Neo4j graph of drivers, constructors, circuits, races, results, qualifying and pit stops | [`knowledge-graph/`](knowledge-graph/README.md) |
 | 3 · Graph-RAG assistant | Question answering over the Milestone 2 graph, plus a Streamlit dashboard that runs the Milestone 1 model | [`graph-rag/`](graph-rag/README.md), [dashboard](#milestone-3-dashboard) |
 
-The git history of Milestones 1 and 3 is preserved. The `ms1-*` branches hold the original Milestone 1 branches, and the tags `ms1-final`, `ms3-final` and `ms2-added` mark where each milestone ends.
+The git history of Milestones 1 and 3 is preserved. `main` holds the finished project. The `ms1-*` branches keep each team member's Milestone 1 working branch, and the tags `ms1-final`, `ms3-final` and `ms2-added` mark where each milestone ends.
 
 **Team:** Hamza Almosalamy, Kareem Elkinawy, Mohammed Elnaggar, Youssef Rezk.
 
